@@ -278,8 +278,8 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
       config.skip_when_tabbing || config.draw_only;
   entity.get<UIComponent>().focus_ring_offset = config.focus_ring_offset;
   entity.get<UIComponent>().focus_ring_thickness = config.focus_ring_thickness;
-  if (config.consumes_directional_input)
-    entity.addComponentIfMissing<ConsumesDirectionalInput>();
+  entity.toggleComponent<ConsumesDirectionalInput>(
+      config.consumes_directional_input);
   entity.toggleComponent<FocusScope>(config.focus_scope);
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
@@ -287,8 +287,9 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   entity.toggleComponent<Hoverable>(config.hoverable);
   entity.get<UIComponent>().skip_grid_snap = config.skip_grid_snap;
   entity.toggleComponent<SelectOnFocus>(config.select_on_focus);
-  entity.toggleComponent<HasClickActivationMode>(
-      config.has_click_activation_override(), config.click_activation);
+  if (auto *mode = entity.toggleComponent<HasClickActivationMode>(
+          config.has_click_activation_override(), config.click_activation))
+    mode->mode = config.click_activation;
   if (auto *hs = entity.toggleComponent<HasShortcuts>(
           !config.shortcuts.empty(), config.shortcuts)) {
     hs->bindings = config.shortcuts;
@@ -333,8 +334,7 @@ inline void apply_layout(Entity &entity, const ComponentConfig &config) {
   entity.get<UIComponent>().padding_is_default = config.padding_is_default;
   entity.get<UIComponent>().desired_gap = config.flex_gap;
 
-  if (config.is_absolute)
-    entity.get<UIComponent>().make_absolute();
+  entity.get<UIComponent>().absolute = config.is_absolute;
   entity.get<UIComponent>().absolute_anchor = config.absolute_anchor;
 }
 
@@ -519,9 +519,8 @@ inline void apply_border(Entity &entity, const ComponentConfig &config) {
 }
 
 inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
-  entity.toggleComponent<HasBevelBorder>(
-      config.has_bevel(),
-      config.has_bevel() ? config.bevel_config.value() : BevelBorder{});
+  if (auto *hb = entity.toggleComponent<HasBevelBorder>(config.has_bevel()))
+    hb->bevel = config.bevel_config.value();
 }
 
 inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
@@ -612,7 +611,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       sv.auto_overflow = (config.overflow_x == Overflow::Auto ||
                           config.overflow_y == Overflow::Auto);
       sv.scrollbar_gutter = config.scrollbar_gutter;
-    } else if (entity.has<HasScrollView>() &&
+    } else if (!overlay && entity.has<HasScrollView>() &&
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
     }
@@ -640,11 +639,21 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   // An explicit size counts even with no font name: enable_font is the only
   // thing that copies font_size across, so gating on the name silently
   // dropped with_font_size() and switched off wrapping.
-  if (config.font_name != UIComponent::UNSET_FONT ||
-      config.font_size_explicitly_set) {
+  if (!overlay) {
     entity.get<UIComponent>().enable_font(config.font_name, config.font_size,
                                           config.font_size_explicitly_set,
                                           config.font_weight);
+  } else {
+    // A size-only restyle must not erase the face it did not name.
+    auto &cmp = entity.get<UIComponent>();
+    if (config.font_name != UIComponent::UNSET_FONT)
+      cmp.font_name = config.font_name;
+    if (!config.font_size_is_default) {
+      cmp.font_size = config.font_size;
+      cmp.font_size_explicitly_set = config.font_size_explicitly_set;
+    }
+    if (config.font_weight != colors::FontWeight::Regular)
+      cmp.font_weight = config.font_weight;
   }
 
   if (Theme::is_valid(config.color_usage)) {
@@ -699,11 +708,12 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     if (auto *opacity = entity.toggleComponent<HasOpacity>(set_opacity))
       opacity->value = std::clamp(config.opacity, 0.0f, 1.0f);
   }
-  // Apply cursor type if specified
-  if (config.cursor_type.has_value()) {
-    entity.addComponentIfMissing<HasCursor>(config.cursor_type.value());
-  }
-  if (entity.has<HasUIModifiers>()) {
+  if (config.cursor_type.has_value())
+    entity.addComponentIfMissing<HasCursor>(config.cursor_type.value()).cursor =
+        config.cursor_type.value();
+  else if (!overlay)
+    entity.toggleComponent<HasCursor>(false);
+  if (!overlay && entity.has<HasUIModifiers>()) {
     auto &prior = entity.get<HasUIModifiers>();
     prior.scale = 1.0f;
     prior.translate_x = 0.f;
@@ -719,8 +729,10 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     // Apply scale (visual scaling after layout - smooth for animations)
-    mods.scale = config.scale;
-    mods.rotation = config.rotation;
+    if (!overlay || config.scale != 1.0f)
+      mods.scale = config.scale;
+    if (!overlay || config.rotation != 0.0f)
+      mods.rotation = config.rotation;
     // Resolve each axis against its own screen dimension (720p
     // baseline without a resolution singleton). Both axes used the
     // height, so a width-referenced x (w1280) was scaled by the
@@ -743,7 +755,10 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                                           scaling, uis, screen_height);
 
     auto &uic = entity.get<UIComponent>();
-    if (uic.absolute) {
+    if (overlay && config.translate_x.value == 0.0f &&
+        config.translate_y.value == 0.0f) {
+      // A scale/rotation restyle leaves the position it did not name.
+    } else if (uic.absolute) {
       // For absolute elements, translate IS their position. Store it on
       // UIComponent so the layout system can use it directly (to position
       // children correctly). Clear translate from HasUIModifiers so it
@@ -843,6 +858,8 @@ Entity &parent, const ComponentConfig &config,
   if (config.draw_only)
     entity.removeComponentIfExists<UIComponentDebug>();
 
+  if (!entity.has<UIComponentDebug>() && !config.draw_only)
+    entity.addComponent<UIComponentDebug>(debug_name);
   if (!entity.has<UIComponentDebug>()) {
   } else if (!config.debug_name.empty()) {
     entity.get<UIComponentDebug>().set(config.debug_name);

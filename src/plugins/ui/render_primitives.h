@@ -891,13 +891,30 @@ public:
                       VerticalAlignment vertical = VerticalAlignment::Middle) {
     if (!effects.shadow.has_value())
       effects.shadow = shadow;
+    if (count > 0 && !units)
+      return;
     TextUnitInstance *copy = arena_->create_array_uninitialized<TextUnitInstance>(count);
     if (count > 0 && !copy) {
       log_arena_exhausted("text units", count * sizeof(TextUnitInstance));
       return;
     }
-    if (copy)
+    if (copy) {
       std::copy(units, units + count, copy);
+      // The strings too, as add_text does: a command that aliases the
+      // caller's buffer draws whatever that buffer holds at flush time.
+      for (size_t i = 0; i < count; ++i) {
+        if (!copy[i].text)
+          continue;
+        const size_t size = std::strlen(copy[i].text) + 1;
+        char *text_copy = arena_->create_array_uninitialized<char>(size);
+        if (!text_copy) {
+          log_arena_exhausted("text unit", size);
+          return;
+        }
+        std::copy(copy[i].text, copy[i].text + size, text_copy);
+        copy[i].text = text_copy;
+      }
+    }
     char *font_copy = arena_->create_array_uninitialized<char>(font_name.size() + 1);
     if (!font_copy) {
       log_arena_exhausted("font name", font_name.size() + 1);
@@ -1086,7 +1103,19 @@ public:
     statistics.total_commands = commands.size();
 
     std::optional<std::array<int, 4>> active_clip;
-    blend::Mode active_blend = blend::current();
+    const blend::Mode initial_blend = blend::current();
+    const blend::Separate initial_separate = blend::current_separate();
+    blend::Mode active_blend = initial_blend;
+    const auto restore_blend = [&] {
+      if (active_blend == initial_blend)
+        return;
+      if (initial_blend == blend::Mode::CustomSeparate)
+        set_blend_mode_separate(initial_separate);
+      else
+        set_blend_mode(initial_blend);
+      active_blend = initial_blend;
+      statistics.blend_operations++;
+    };
     std::optional<graphics::ShaderType> active_shader;
     size_t i = 0;
     while (i < commands.size()) {
@@ -1266,11 +1295,7 @@ public:
           i += 2; // adjacent End/Start of the active mode draws nothing apart
           break;
         }
-        if (active_blend != blend::Mode::Alpha) {
-          set_blend_mode(blend::Mode::Alpha);
-          active_blend = blend::Mode::Alpha;
-          statistics.blend_operations++;
-        }
+        restore_blend();
         i++;
         break;
 
@@ -1313,6 +1338,7 @@ public:
         break;
       }
     }
+    restore_blend();
 #if AFTERHOURS_ENABLE_PROFILING
     statistics.creates =
         static_cast<size_t>(render_counters::take_creates());

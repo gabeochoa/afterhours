@@ -170,18 +170,14 @@ struct QuoteStyle {
   float accent_width = 4.0f;
 };
 
-/// Factory: wraps an element's label text in a blockquote style with a
-/// left accent bar and optional attribution.
-///
-/// Note: This decorator reads the label from the parent's config and
-/// re-renders it inside a quote layout. Best used on a div with a label.
+/// Factory: adds a left accent bar to an element, in the style of a
+/// blockquote. The element's own label is untouched; there is no
+/// attribution line.
 ///
 /// ```cpp
 /// div(ctx, mk(parent, 1),
 ///     ComponentConfig{}.with_label("The cake is a lie."))
-///     .decorate(with_quote(ctx,
-///         QuoteStyle{.attribution = "— GLaDOS",
-///                    .accent_color = colors::info()}));
+///     .decorate(with_quote(ctx, QuoteStyle{.accent_width = 4.0f}));
 /// ```
 inline auto with_quote(HasUIContext auto &ctx,
                        QuoteStyle style = QuoteStyle()) {

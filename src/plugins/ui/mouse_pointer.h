@@ -19,6 +19,7 @@ struct MousePointerState {
   // backend's mouse delta, which is raw window pixels. Zero when there is no
   // cursor, and no dead zone, unlike moved_this_frame below.
   input::MousePosition delta{};
+  bool have_cursor = false;
 
   bool left_down = false;
   bool just_pressed = false;
@@ -97,16 +98,17 @@ struct MousePointerState {
     pos = input::get_mouse_position();
     // A backend with no cursor yet (pre-init sokol) can report NaN; pin
     // it off-screen so every read below sees the pre-event position.
-    if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) {
+    const bool cursor_ok = std::isfinite(pos.x) && std::isfinite(pos.y);
+    if (!cursor_ok) {
       pos = input::MousePosition{-1.f, -1.f};
     }
-    moved_this_frame = moved_since(prev_pos);
+    moved_this_frame = cursor_ok && moved_since(prev_pos);
     // No dead zone here, unlike moved_this_frame: a drag has to track every
-    // pixel. Both ends must be finite or the subtraction yields NaN, which a
-    // caller would then accumulate into its own state permanently.
-    const bool have_both = std::isfinite(pos.x) && std::isfinite(pos.y) &&
-                           std::isfinite(prev_pos.x) &&
-                           std::isfinite(prev_pos.y);
+    // pixel. Both frames need a real cursor, though: the pinned -1,-1 is
+    // finite, so finiteness alone turned losing the cursor into a huge
+    // jump to the corner, and regaining it into a huge jump back.
+    const bool have_both = cursor_ok && have_cursor;
+    have_cursor = cursor_ok;
     delta = have_both ? input::MousePosition{pos.x - prev_pos.x,
                                              pos.y - prev_pos.y}
                       : input::MousePosition{0.f, 0.f};

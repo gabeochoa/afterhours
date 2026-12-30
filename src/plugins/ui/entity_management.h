@@ -218,6 +218,7 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
     auto &record = found->second;
     if (EntityType sp = live_ui_entity(record.entity, record.id)) {
       record.last_built_frame = ui_build_frame;
+      sp->removeComponentIfExists<HasExitPresence>();
       if (has_key) {
         if (key_changed_out && record.key != key)
           *key_changed_out = true;
