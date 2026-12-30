@@ -139,6 +139,18 @@ int main() {
     CHECK(moved.translate_x.value == 0.f && moved.translate_y.value == 50.f);
   }
 
+  {
+    // A default override must not erase a chosen size, and autofit
+    // (explicitly not a size) must still reach the merged config.
+    ComponentConfig sized;
+    sized.with_font_size(ui::pixels(22.f));
+    CHECK(sized.apply_overrides(ComponentConfig{}).font_size.value == 22.f);
+    ComponentConfig autofit;
+    autofit.with_autofit();
+    const ComponentConfig fitted = sized.apply_overrides(autofit);
+    CHECK(!fitted.font_size_explicitly_set && !fitted.font_size_is_default);
+  }
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0) std::printf("All checks passed!\n");
   return failures == 0 ? 0 : 1;
