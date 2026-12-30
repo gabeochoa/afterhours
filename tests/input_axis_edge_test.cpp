@@ -64,6 +64,8 @@ int main() {
     assert(!edges.pressed(-1, {static_cast<input::GamepadAxis>(TRIGGER_AXIS), -1}));
     assert(!edges.pressed(input::MAX_GAMEPAD_ID,
                            {static_cast<input::GamepadAxis>(TRIGGER_AXIS), -1}));
+    assert(!edges.pressed(0, {static_cast<input::GamepadAxis>(TRIGGER_AXIS), 0}));
+    assert(!edges.pressed(0, {static_cast<input::GamepadAxis>(TRIGGER_AXIS), -2}));
     edges.update(0);
     assert(!edges.pressed(0, {static_cast<input::GamepadAxis>(TRIGGER_AXIS), -1}));
 }
