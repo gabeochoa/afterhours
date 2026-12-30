@@ -422,6 +422,7 @@ lighting_zones_test \
 	draw_over_test \
 	imm_draw_order_test \
 	paint_order_windows_test \
+	new_widget_position_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \
@@ -1053,6 +1054,19 @@ test: check-boundaries all
 		$(OUT)/$$t || fail=1; \
 	done; \
 	if [ $$fail -ne 0 ]; then echo "SOME TESTS FAILED"; exit 1; fi
+
+# Everything that needs no window, GPU or Mac, for the Linux job in CI. The ones
+# left out need sokol or raylib, pin a Mac's type sizes, or expect its keys.
+MAC_TESTS := font_atlas_measure_test font_memory_test font_prewarm_test \
+	font_unload_test glyph_placeholder_test sokol_letter_spacing_test \
+	config_size_test query_seed_test keymap_test \
+	image_raylib_test texture_usable_raylib_test per_draw_filter_test
+PORTABLE_TESTS := $(filter-out $(RAYLIB_TESTS) $(MAC_TESTS),$(ALL_TESTS))
+.PHONY: portable
+portable: $(addprefix $(OUT)/,$(PORTABLE_TESTS))
+	@fail=0; for t in $(PORTABLE_TESTS); do \
+		$(OUT)/$$t > $(OUT)/$$t.log 2>&1 || { fail=1; echo "FAILED: $$t"; cat $(OUT)/$$t.log; }; \
+	done; echo "ran $(words $(PORTABLE_TESTS)) tests"; exit $$fail
 
 clean:
 	rm -rf $(TEST_BINS) $(addsuffix .d,$(TEST_BINS)) $(addsuffix .dSYM,$(TEST_BINS))
