@@ -100,6 +100,7 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
             .with_align_items(AlignItems::Center)
             .with_gap(pixels(ITEM_GAP))
             .with_padding(Padding{})
+            .with_disabled(config.disabled)
             .with_debug_name(fmt::format("prompt_item_{}", i));
     Entity *item_entity_ptr = nullptr;
     bool item_clicked = false;

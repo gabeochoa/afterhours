@@ -396,7 +396,7 @@ struct toast : developer::Plugin {
 
                 ui.computed_rel[ui::Axis::X] = x_pos;
                 ui.computed_rel[ui::Axis::Y] = y_pos;
-                if (!t.is_expired()) y_offset += toast_height + gap_px;
+                if (!t.is_expired() && !entity.cleanup) y_offset += toast_height + gap_px;
 
                 if (entity.has<ui::HasOpacity>()) {
                     entity.get<ui::HasOpacity>().value = alpha_ease;
@@ -406,7 +406,7 @@ struct toast : developer::Plugin {
                 if (ctx_ptr) {
                     const RectangleType rect{x_pos, y_pos, toast_width,
                                              toast_height};
-                    t.hovered = ui::is_mouse_inside(ctx_ptr->mouse.pos, rect);
+                    t.hovered = !entity.cleanup && ui::is_mouse_inside(ctx_ptr->mouse.pos, rect);
                     if (t.hovered && ctx_ptr->mouse.just_pressed) t.dismiss();
                 }
 

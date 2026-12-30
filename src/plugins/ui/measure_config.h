@@ -79,20 +79,22 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
                         config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
                         theme.ui_scale, theme.text_scale);
   // A pinned line height replaces the measured one, matching the layout.
+  // resolve_font_size, as the layout does: the plain resolver drops
+  // text_scale, so a pinned line height measured short at any text scale.
   const float line_px =
       config.text_area_line_height.has_value()
-          ? resolve_to_pixels(
+          ? resolve_font_size(
                 *config.text_area_line_height, screen_h,
                 config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
-                theme.ui_scale)
+                theme.ui_scale, theme.text_scale)
           : 0.f;
   // The renderer reserves this inside the box, and Dim::Text charges for it,
   // so a measurement that skipped it would be short by both sides.
   const Vector2Type inset = config.text_inset.value_or(theme.text_inset);
   const float inset_x = inset.x * theme.ui_scale * 2.f;
 
-  const auto axis_size = [&](const Size &s, float available, float screen_dim,
-                             bool is_x) -> float {
+  const auto plain = [&](const Size &s, float available,
+                         float screen_dim) -> std::optional<float> {
     switch (s.dim) {
     case Dim::Pixels:
       return s.value;
@@ -100,6 +102,25 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
       return resolve_to_pixels(s, screen_dim, screen_h);
     case Dim::Percent:
       return s.value * available;
+    default:
+      return std::nullopt;
+    }
+  };
+  // Text wraps against the box it will live in. A pinned width (capped by
+  // max_width, as the layout caps it) is that box; wrapping a 200px label
+  // against the 1000px the caller had available counted one line for a box
+  // that holds five. Unpinned widths keep the caller's available space.
+  float wrap_w = available_w;
+  if (const auto own = plain(config.size.x_axis, available_w, screen_w))
+    wrap_w = *own;
+  if (const auto cap = plain(config.max_width, available_w, screen_w))
+    wrap_w = std::min(wrap_w, *cap);
+
+  const auto axis_size = [&](const Size &s, float available, float screen_dim,
+                             bool is_x) -> float {
+    if (const auto v = plain(s, available, screen_dim))
+      return *v;
+    switch (s.dim) {
     case Dim::Text: {
       if (config.label.empty())
         return 0.f;
@@ -107,9 +128,9 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
       // size and a width to wrap against.
       const bool wraps = config.text_overflow == TextOverflow::Wrap &&
                          config.font_size_explicitly_set &&
-                         available_w > inset_x;
+                         wrap_w > inset_x;
       if (wraps || config.label.find('\n') != std::string::npos) {
-        const float max_w = wraps ? available_w - inset_x : 1e9f;
+        const float max_w = wraps ? wrap_w - inset_x : 1e9f;
         const auto m = ui::measure_text_wrapped(
             config.label, max_w, config.font_name, font_px,
             1.f + config.letter_spacing.value_or(0.f), config.text_effects());
@@ -126,6 +147,9 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
         return one.x + inset_x;
       return line_px > 0.f ? line_px : one.y;
     }
+    case Dim::Pixels:
+    case Dim::ScreenPercent:
+    case Dim::Percent:
     case Dim::Children:
     case Dim::Expand:
     case Dim::None:
@@ -137,6 +161,30 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
   MeasuredConfig out;
   out.size = {axis_size(config.size.x_axis, available_w, screen_w, true),
               axis_size(config.size.y_axis, available_h, screen_h, false)};
+  // The layout clamps to min/max, so a measurement has to as well or the
+  // prefix sum drifts by the clamp on every row. Children and Expand stay
+  // 0 as documented: there is no size there to clamp yet.
+  const auto clamp_axis = [&](float size, const Size &dim, const Size &lo,
+                              const Size &hi, float available,
+                              float screen_dim, bool is_x) {
+    if (dim.dim == Dim::Children || dim.dim == Dim::Expand)
+      return size;
+    const auto bound = [&](const Size &s) -> std::optional<float> {
+      if (s.dim == Dim::None || s.dim == Dim::Children ||
+          s.dim == Dim::Expand)
+        return std::nullopt;
+      return axis_size(s, available, screen_dim, is_x);
+    };
+    if (const auto v = bound(lo))
+      size = std::max(size, *v);
+    if (const auto v = bound(hi))
+      size = std::min(size, *v);
+    return size;
+  };
+  out.size.x = clamp_axis(out.size.x, config.size.x_axis, config.min_width,
+                          config.max_width, available_w, screen_w, true);
+  out.size.y = clamp_axis(out.size.y, config.size.y_axis, config.min_height,
+                          config.max_height, available_h, screen_h, false);
   out.margin = {detail::measure_edge(config.margin.left, available_w, screen_w) +
                     detail::measure_edge(config.margin.right, available_w,
                                          screen_w),
