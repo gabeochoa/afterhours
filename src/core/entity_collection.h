@@ -580,8 +580,7 @@ struct EntityCollection {
       if (entity->cleanup) {
         // Dropped here rather than reaching cleanup()'s sweep, so this is the
         // only place its slot and singleton registrations can be released.
-        for (auto it = singletonMap.begin(); it != singletonMap.end();)
-          it = it->second == entity.get() ? singletonMap.erase(it) : ++it;
+        forget_singleton(entity.get());
         invalidate_entity_slot_if_any(entity);
         if (owns(*entity))
           detail::free_entity_id(entity->id);
@@ -591,6 +590,25 @@ struct EntityCollection {
       assign_slot_to_entity(entity);
     }
     temp_entities.clear();
+  }
+
+  // The UI collection's singletons are registered with the default collection
+  // too, so that one has to hear when they go.
+  std::function<void(const Entity *)> on_singleton_removed;
+
+  void forget_singleton(const Entity *entity) {
+    std::erase_if(singletonMap, [entity](const auto &registered) {
+      return registered.second == entity;
+    });
+    if (on_singleton_removed)
+      on_singleton_removed(entity);
+  }
+
+  void forget_all_singletons() {
+    if (on_singleton_removed)
+      for (const auto &[_, entity] : singletonMap)
+        on_singleton_removed(entity);
+    singletonMap.clear();
   }
 
   template <typename Component> void registerSingleton(Entity &ent) {
@@ -759,15 +777,8 @@ private:
     // Remove any singleton registrations pointing at this entity,
     // but only if this entity is actually a singleton.
     if (singleton_entities.count(removed.get())) {
-      Entity *removed_ptr = removed.get();
-      for (auto it = singletonMap.begin(); it != singletonMap.end();) {
-        if (it->second == removed_ptr) {
-          it = singletonMap.erase(it);
-        } else {
-          ++it;
-        }
-      }
-      singleton_entities.erase(removed_ptr);
+      forget_singleton(removed.get());
+      singleton_entities.erase(removed.get());
     }
     // An alias collection only drops its reference. Destroying components,
     // pooling, or freeing the ID could recycle an entity its owner has live.
@@ -876,7 +887,7 @@ public:
     entities.clear();
     temp_entities.clear();
     permanent_ids.clear();
-    singletonMap.clear();
+    forget_all_singletons();
     // Deleting everything ends every level with it, whether this came
     // from shutdown() or a session reset. A scope left on the stack
     // would stamp whatever the next session creates with a dead load.
@@ -931,15 +942,8 @@ public:
 
       // Remove singleton registrations only if this entity is a singleton.
       if (sp && singleton_entities.count(sp.get())) {
-        Entity *removed = sp.get();
-        for (auto it = singletonMap.begin(); it != singletonMap.end();) {
-          if (it->second == removed) {
-            it = singletonMap.erase(it);
-          } else {
-            ++it;
-          }
-        }
-        singleton_entities.erase(removed);
+        forget_singleton(sp.get());
+        singleton_entities.erase(sp.get());
       }
 
       // Invalidate slot/id mapping so lookups and handles don't retain
@@ -990,7 +994,7 @@ public:
     entities_DO_NOT_USE.clear();
     temp_entities.clear();
     permanent_ids.clear();
-    singletonMap.clear();
+    forget_all_singletons();
     level_scope_stack_.clear();
 
     // Replace and rebuild indices.
