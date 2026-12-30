@@ -158,7 +158,7 @@ static inline RectangleType hit_rect(const Entity &entity,
 
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
-                                     const input::MousePosition &pos) {
+                                     const input_types::MousePosition &pos) {
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -188,7 +188,7 @@ static inline bool point_in_hit_rect(const Entity &entity,
 // Helper function to check if a point is inside an entity's rect (including
 // children)
 inline bool is_point_inside_entity_tree(EntityID entity_id,
-                                        const input::MousePosition &pos) {
+                                        const input_types::MousePosition &pos) {
   OptEntity opt = UICollectionHolder::getEntityForID(entity_id);
   if (!opt.has_value())
     return false;

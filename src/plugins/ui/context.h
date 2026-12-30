@@ -7,7 +7,7 @@
 // See e2e_testing/concepts.h for examples (HasPosition, MouseStateLike, etc.)
 // Potential uses:
 // - Concept for mouse position types (instead of hard-coding
-// input::MousePosition)
+// input_types::MousePosition)
 // - Concept for rectangle types (instead of RectangleType)
 // - Concept for input action enums (instead of template parameter)
 
@@ -27,7 +27,7 @@
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
-#include "../input_system.h"
+#include "../input_types.h"
 #include "components.h"
 #include "mouse_pointer.h"
 #include "text_selection.h"
@@ -77,7 +77,7 @@ enum struct DefaultAction {
   TextWordRight,
 };
 
-static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
+static inline bool is_mouse_inside(const input_types::MousePosition &mouse_pos,
                                    const RectangleType &rect) {
   return mouse_pos.x >= rect.x && mouse_pos.x <= rect.x + rect.width &&
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
@@ -200,6 +200,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   MousePointerState mouse;
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
+  // Sampled with the action.
+  uint8_t modifiers_at_last_action = 0;
   InputBitset all_actions;
   InputBitset all_actions_repeat;
 
@@ -537,6 +539,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     input_gates.clear();
     last_action = InputAction::None;
     last_action_modifiers = 0;
+    modifiers_at_last_action = 0;
     all_actions.reset();
     all_actions_repeat.reset();
   }
@@ -617,7 +620,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   [[nodiscard]] bool pressed_exact(const InputAction &name) {
     if (last_action != name) return false;
-    if (input::get_current_modifiers() != last_action_modifiers) return false;
+    if (modifiers_at_last_action != last_action_modifiers) return false;
     last_action = InputAction::None;
     return true;
   }

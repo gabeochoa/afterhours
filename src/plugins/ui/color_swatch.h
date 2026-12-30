@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../color.h"
+#include "../input_system.h"
 #include "imm_components.h"
 #include "menu.h"
 #include "text_input/text_input.h"

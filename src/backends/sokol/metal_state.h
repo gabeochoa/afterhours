@@ -12,9 +12,12 @@
 #include <set>
 #include <utility>
 #include <vector>
-// For sapp_dpi_scale/sapp_width/sapp_height used by the shim accessors below.
-// Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
+// May arrive first: make NO_ENTRY choice here.
+#ifndef SOKOL_NO_ENTRY
+#define SOKOL_NO_ENTRY
+#endif
 #include <sokol/sokol_app.h>
+#include <sokol/sokol_gfx.h>
 
 namespace afterhours::graphics::metal_detail {
 
