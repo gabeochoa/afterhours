@@ -369,15 +369,7 @@ struct settings : developer::Plugin {
   }
 
   template <typename SettingsData> static const SettingsData &get_data_const() {
-    auto *provider = get_provider<SettingsData>();
-    if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
-      static SettingsData fallback;
-      return fallback;
-    }
-    return provider->data;
+    return get_data<SettingsData>();
   }
 
   template <typename SettingsData>
@@ -393,19 +385,26 @@ struct settings : developer::Plugin {
     provider->on_change_callbacks.push_back(callback);
   }
 
-  template <typename SettingsData> static bool load() {
+  template <typename SettingsData>
+  static ProvidesSettings<SettingsData> *provider_with_file() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
       log_error("Settings plugin not initialized. Call "
                 "settings::init<SettingsData>() "
                 "first.");
-      return false;
+      return nullptr;
     }
-
     if (provider->settings_file.empty()) {
       log_warn("Settings file not specified");
-      return false;
+      return nullptr;
     }
+    return provider;
+  }
+
+  template <typename SettingsData> static bool load() {
+    auto *provider = provider_with_file<SettingsData>();
+    if (!provider)
+      return false;
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
 
@@ -422,18 +421,9 @@ struct settings : developer::Plugin {
   }
 
   template <typename SettingsData> static bool save() {
-    auto *provider = get_provider<SettingsData>();
-    if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+    auto *provider = provider_with_file<SettingsData>();
+    if (!provider)
       return false;
-    }
-
-    if (provider->settings_file.empty()) {
-      log_warn("Settings file not specified");
-      return false;
-    }
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
     std::error_code ec;
