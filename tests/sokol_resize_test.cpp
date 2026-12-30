@@ -173,6 +173,18 @@ int main(int argc, char **argv) {
   g::end_frame();
   check_capture(150, 110, scale);
 
+  // resize_render_target inside a pass queues like set_window_size does,
+  // rather than dropping the resize the loop's windowed path cannot do.
+  g::begin_frame();
+  check(g::resize_render_target(180, 120), "mid-pass resize is accepted");
+  check(g::get_screen_width() == 150, "and has not applied yet");
+  paint();
+  g::end_frame();
+  g::begin_frame();
+  paint();
+  g::end_frame();
+  check_capture(180, 120, scale);
+
   g::set_window_size(100, 100);
   g::shutdown();
   check(!g::metal_detail::g_pending_headless_size.has_value(), "shutdown clears pending resize");

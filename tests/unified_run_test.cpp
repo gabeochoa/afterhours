@@ -93,6 +93,7 @@ int main() {
   Vector2Type mapped_centre{};
   window_manager::Resolution reported{};
   int screen_w = 0, texture_w = 0, texture_h = 0;
+  g::RenderTextureType layer{};
 
   g::RunConfig run;
   run.display = g::DisplayMode::Headless;
@@ -109,12 +110,18 @@ int main() {
     texture_in_init = g::get_render_texture().id != 0 && g::is_headless();
     texture_w = g::get_render_texture().texture.width;
     texture_h = g::get_render_texture().texture.height;
+    layer = load_render_texture(64, 64);
   };
   run.frame = [&] {
     frames++;
     const int w = g::runner_state().logical_width;
     const int h = g::runner_state().logical_height;
     g::clear_background(Color{24, 90, 60, 255});
+    // An offscreen layer, then the canvas again: resuming a supersampled
+    // canvas in texture pixels left everything after it quarter-sized.
+    begin_texture_mode(layer);
+    g::clear_background(Color{40, 90, 255, 255});
+    end_texture_mode();
     draw_rectangle(RectangleType{float(w / 2 - 3), 0, 6, float(h)},
                    Color{240, 240, 230, 255});
     draw_rectangle(RectangleType{16, float(h / 2 - 40), 14, 80},
@@ -143,7 +150,10 @@ int main() {
     if (frames == 4)
       g::request_presented_screenshot(resized);
   };
-  run.cleanup = [&] { cleanups++; };
+  run.cleanup = [&] {
+    cleanups++;
+    unload_render_texture(layer);
+  };
   g::run(run);
 
   const auto state = g::runner_state();

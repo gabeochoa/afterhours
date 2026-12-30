@@ -31,10 +31,18 @@ int main() {
   std::filesystem::remove(shot);
   {
     std::ofstream(script) << "wait_frames 2\nresize 400 400\nwait_frames "
-                             "2\nscreenshot e2e-letterboxed\n";
+                             "2\nexpect_window_size 400 400\n"
+                             "screenshot e2e-letterboxed\n";
   }
 
   int frames = 0;
+  // The singleton layout reads, as every game with a window manager has.
+  auto &singletons = EntityHelper::createEntity();
+  window_manager::add_singleton_components(
+      singletons, window_manager::Resolution{320, 240}, 60,
+      {{640, 360}, {400, 400}, {1280, 720}});
+  EntityHelper::merge_entity_arrays();
+  window_manager::Resolution layout{};
   g::RunConfig run;
   run.present = g::PresentMode::Letterbox;
   run.width = 640;
@@ -44,6 +52,11 @@ int main() {
   run.title = "e2e presented run test";
   run.frame = [&] {
     frames++;
+    window_manager::CollectCurrentResolution{}.for_each_with(
+        singletons,
+        singletons.get<window_manager::ProvidesCurrentResolution>(), 0.f);
+    layout = singletons.get<window_manager::ProvidesCurrentResolution>()
+                 .current_resolution;
     g::clear_background(Color{24, 90, 60, 255});
     draw_rectangle(RectangleType{157, 0, 6, 240}, Color{240, 240, 230, 255});
     draw_rectangle(RectangleType{16, 80, 14, 80}, Color{255, 128, 0, 255});
@@ -74,6 +87,8 @@ int main() {
   raylib::Image img = raylib::LoadImage(shot.string().c_str());
   check(state.window_width == 400 && state.logical_width == 320,
         "the script's resize moved the window and left the canvas");
+  check(layout.width == 320 && layout.height == 240,
+        "and the resolution singleton layout reads stayed the canvas");
   check(img.data != nullptr && img.width == 400 && img.height == 400,
         "the PNG is the presented window, not the 320x240 canvas");
   if (img.data) {

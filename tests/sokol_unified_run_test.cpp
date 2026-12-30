@@ -77,6 +77,7 @@ int main() {
   bool texture_in_init = false;
   window_manager::Resolution reported{};
   RectangleType mapped_dest{};
+  g::RenderTextureType layer{};
 
   g::RunConfig run;
   run.display = g::DisplayMode::Headless;
@@ -88,11 +89,13 @@ int main() {
   run.title = "sokol unified run test";
   run.fps_overlay = true;
   run.max_frames = 4;
+  run.capture_scale = 2;
   run.init = [&] {
     inits++;
     texture_in_init = g::get_render_texture().color_img_id != 0 &&
-                      g::get_render_texture().width == 320 &&
-                      g::get_render_texture().height == 240;
+                      g::get_render_texture().width == 640 &&
+                      g::get_render_texture().height == 480;
+    layer = load_render_texture(64, 64);
     // Sokol text needs a game-loaded font.
     afterhours::load_font_from_file(
         AFTERHOURS_TEST_FIXTURES "/AtkinsonHyperlegible-Regular.ttf");
@@ -102,6 +105,9 @@ int main() {
     const int w = g::runner_state().logical_width;
     const int h = g::runner_state().logical_height;
     g::clear_background(Color{24, 90, 60, 255});
+    begin_texture_mode(layer);
+    g::clear_background(Color{40, 90, 255, 255});
+    end_texture_mode();
     draw_rectangle(RectangleType{float(w / 2 - 3), 0, 6, float(h)},
                    Color{240, 240, 230, 255});
     draw_rectangle(RectangleType{16, float(h / 2 - 40), 14, 80},
@@ -118,7 +124,10 @@ int main() {
     if (frames == 3)
       g::request_presented_screenshot(resized);
   };
-  run.cleanup = [&] { cleanups++; };
+  run.cleanup = [&] {
+    cleanups++;
+    unload_render_texture(layer);
+  };
   g::run(run);
 
   const auto state = g::runner_state();

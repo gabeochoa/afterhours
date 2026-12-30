@@ -26,6 +26,7 @@ static g::RunState one_run(unsigned int flags, const char *title,
                            const std::filesystem::path &shot,
                            const std::filesystem::path &screen) {
   int frames = 0;
+  double handed_dt = 0.0;
   g::RunConfig run;
   run.present = g::PresentMode::Letterbox;
   run.width = 640;
@@ -38,6 +39,9 @@ static g::RunState one_run(unsigned int flags, const char *title,
   run.max_frames = 12;
   run.frame = [&] {
     frames++;
+    handed_dt += g::get_delta_time();
+    check(g::get_frame_time() == g::get_delta_time(),
+          "both dt spellings agree");
     g::clear_background(Color{24, 90, 60, 255});
     draw_rectangle(RectangleType{157, 0, 6, 240}, Color{240, 240, 230, 255});
     draw_rectangle(RectangleType{16, 80, 14, 80}, Color{255, 128, 0, 255});
@@ -56,9 +60,13 @@ static g::RunState one_run(unsigned int flags, const char *title,
     }
   };
   g::run(run);
-  std::printf("  %s: %d frames, %d swaps, %d skipped, %d screenshots\n",
+  std::printf("  %s: %d frames, %d swaps, %d skipped, %d screenshots, "
+              "handed dt %.3fs\n",
               title, g::runner_state().frames, g::runner_state().swaps,
-              g::runner_state().skipped_swaps, g::runner_state().screenshots);
+              g::runner_state().skipped_swaps, g::runner_state().screenshots,
+              handed_dt);
+  check(handed_dt > 0.0,
+        "the game was handed time, hidden window or not");
   return g::runner_state();
 }
 
