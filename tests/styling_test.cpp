@@ -300,7 +300,7 @@ TEST(restyle_empty_config_changes_nothing) {
   CHECK_APPROX(d.ent().get<HasOpacity>().value, 0.4f);
   CHECK(d.ent().has<HasUIModifiers>());
   if (d.ent().has<HasUIModifiers>())
-    CHECK_APPROX(d.ent().get<HasUIModifiers>().scale, 1.5f);
+    CHECK(d.ent().get<HasUIModifiers>().scale == 1.5f);
 }
 
 // The immediate-mode invariant: a restyle applied one frame and not the next
@@ -383,6 +383,64 @@ TEST(restyle_background_custom_and_theme) {
   CHECK(same_color(a.ent().get<HasColor>().color(), navy));
   CHECK(same_color(b.ent().get<HasColor>().color(),
                    h.context().theme.from_usage(Theme::Usage::Primary, false)));
+}
+
+
+TEST(restyle_keeps_scroll_transform_and_font_it_did_not_name) {
+  ImmTestHarness h;
+  auto d = div(h.context(), mk(h.root(), 0),
+               ComponentConfig{}
+                   .with_overflow(Overflow::Scroll, Axis::Y)
+                   .with_scale(1.5f)
+                   .with_translate(10.f, 20.f)
+                   .with_font("Body", pixels(22.f)));
+  d.restyle(h.context(), ComponentConfig{});
+  CHECK(d.ent().has<HasScrollView>());
+  CHECK(d.ent().get<HasUIModifiers>().scale == 1.5f);
+  CHECK_APPROX(d.ent().get<HasUIModifiers>().translate_x, 10.f);
+  CHECK_APPROX(d.cmp().font_size.value, 22.f);
+
+  d.restyle(h.context(), ComponentConfig{}.with_scale(2.f));
+  CHECK(d.ent().get<HasUIModifiers>().scale == 2.f);
+  CHECK_APPROX(d.ent().get<HasUIModifiers>().translate_y, 20.f);
+
+  d.restyle(h.context(), ComponentConfig{}.with_font_size(pixels(30.f)));
+  CHECK(d.cmp().font_name == "Body");
+  CHECK_APPROX(d.cmp().font_size.value, 30.f);
+}
+
+TEST(reused_element_follows_this_frames_config) {
+  ImmTestHarness h;
+  const auto build = [&](ComponentConfig config) {
+    return div(h.context(), mk(h.root(), 0), std::move(config));
+  };
+  auto a = build(ComponentConfig{}
+                     .with_absolute_position(10.f, 10.f)
+                     .with_cursor(CursorType::Pointer)
+                     .with_bevel(BevelStyle::Raised)
+                     .with_click_activation(ClickActivationMode::Press)
+                     .with_consumes_directional_input()
+                     .with_draw_only());
+  CHECK(a.cmp().absolute);
+  CHECK(!a.ent().has<UIComponentDebug>());
+
+  h.begin_frame();
+  auto b = build(ComponentConfig{}
+                     .with_cursor(CursorType::Text)
+                     .with_bevel(BevelStyle::Sunken)
+                     .with_click_activation(ClickActivationMode::Release));
+  CHECK(b.id() == a.id());
+  CHECK(!b.cmp().absolute);
+  CHECK(b.ent().get<HasCursor>().cursor == CursorType::Text);
+  CHECK(b.ent().get<HasBevelBorder>().bevel.style == BevelStyle::Sunken);
+  CHECK(b.ent().get<HasClickActivationMode>().mode ==
+        ClickActivationMode::Release);
+  CHECK(!b.ent().has<ConsumesDirectionalInput>());
+  CHECK(b.ent().has<UIComponentDebug>());
+
+  h.begin_frame();
+  auto c = build(ComponentConfig{});
+  CHECK(!c.ent().has<HasCursor>());
 }
 
 int main() { return ui_test::run_registered_tests("styling / apply_visuals"); }

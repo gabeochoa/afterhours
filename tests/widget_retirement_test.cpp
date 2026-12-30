@@ -277,6 +277,25 @@ static void test_stale_records_do_not_kill_reused_ids() {
   CHECK(alive(fresh.id));
 }
 
+
+// Exit retention stamps the whole subtree, including children with no motion
+// of their own. Building one again is what says it is back; otherwise the
+// stale stamp redraws it for a frame after it next goes unbuilt, then retires
+// it without its grace window.
+static void test_rebuilding_clears_exit_presence() {
+  reset_world();
+  Entity &root = UICollectionHolder::get().collection.createEntity();
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  const EntityID id = build_child(root, 0);
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  auto &xp = entity_for(id).addComponentIfMissing<imm::HasExitPresence>();
+  xp.active = true;
+  xp.parent_id = root.id;
+
+  CHECK(build_child(root, 0) == id);
+  CHECK(!entity_for(id).has<imm::HasExitPresence>());
+}
+
 int main() {
   printf("Running widget retirement tests...\n\n");
   printf("  keyed_slot_recycles_and_reports\n");
@@ -299,6 +318,8 @@ int main() {
   test_clear_destroys_rather_than_orphans();
   printf("  stale_records_do_not_kill_reused_ids\n");
   test_stale_records_do_not_kill_reused_ids();
+  printf("  rebuilding_clears_exit_presence\n");
+  test_rebuilding_clears_exit_presence();
 
   printf("\n%d/%d tests passed.\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {
