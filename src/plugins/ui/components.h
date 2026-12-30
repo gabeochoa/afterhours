@@ -495,12 +495,9 @@ struct Border {
   }
 
   bool is_uniform() const {
-    auto colors_equal = [](const Color &a, const Color &b) {
-      return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-    };
-    return colors_equal(top.color, right.color) &&
-           colors_equal(right.color, bottom.color) &&
-           colors_equal(bottom.color, left.color) &&
+    return colors::same_color(top.color, right.color) &&
+           colors::same_color(right.color, bottom.color) &&
+           colors::same_color(bottom.color, left.color) &&
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
            bottom.thickness.value == left.thickness.value;
