@@ -366,7 +366,7 @@ struct AutoLayout {
                 "size, so it will not wrap. Add with_font_size(...) -- "
                 "wrapping needs a pinned size to measure against.",
                 ent.has<UIComponentDebug>()
-                    ? ent.get<UIComponentDebug>().name()
+                    ? std::string(ent.get<UIComponentDebug>().name())
                     : fmt::format("entity_{}", widget.id));
     }
     // Runs only when something in them isn't text. Plain and styled labels
@@ -1625,8 +1625,9 @@ struct AutoLayout {
           continue;
         auto dbg = [this](EntityID id) -> std::string {
           Entity &e = this->to_ent(id);
-          return e.has<UIComponentDebug>() ? e.get<UIComponentDebug>().name()
-                                           : fmt::format("entity_{}", id);
+          return e.has<UIComponentDebug>()
+                     ? std::string(e.get<UIComponentDebug>().name())
+                     : fmt::format("entity_{}", id);
         };
         warn_once(child->id,
                   "Expand child '{}' collapsed to 0: parent '{}' is {}-sized "
@@ -1727,7 +1728,7 @@ struct AutoLayout {
                 "there, so its content area is empty. A fixed-pixel size with "
                 "theme padding does this above 720p; scale the size too.",
                 pe.has<UIComponentDebug>()
-                    ? pe.get<UIComponentDebug>().name()
+                    ? std::string(pe.get<UIComponentDebug>().name())
                     : fmt::format("entity_{}", widget.id),
                 widget.computed_padd[ax], ax == Axis::X ? "x" : "y",
                 widget.computed[ax]);
@@ -1909,7 +1910,7 @@ struct AutoLayout {
       auto get_child_debug_name = [this, child_id]() -> std::string {
         Entity &ent = this->to_ent(child_id);
         if (ent.has<UIComponentDebug>()) {
-          return ent.get<UIComponentDebug>().name();
+          return std::string(ent.get<UIComponentDebug>().name());
         }
         return fmt::format("entity_{}", child_id);
       };
@@ -1918,7 +1919,7 @@ struct AutoLayout {
       auto get_parent_debug_name = [this, &widget]() -> std::string {
         Entity &ent = this->to_ent(widget.id);
         if (ent.has<UIComponentDebug>()) {
-          return ent.get<UIComponentDebug>().name();
+          return std::string(ent.get<UIComponentDebug>().name());
         }
         return fmt::format("entity_{}", widget.id);
       };

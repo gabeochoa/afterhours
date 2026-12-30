@@ -591,7 +591,7 @@ struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
     if (ctx->focus_id != ctx->ROOT) {
       auto opt = ui::UICollectionHolder::getEntityForID(ctx->focus_id);
       holder = (opt.valid() && opt.asE().template has<ui::UIComponentDebug>())
-                   ? opt.asE().template get<ui::UIComponentDebug>().name()
+                   ? std::string(opt.asE().template get<ui::UIComponentDebug>().name())
                    : std::format("entity {}", ctx->focus_id);
     }
     cmd.retry_with(std::format("'{}' is not focused, '{}' is. Focus set by {}",
@@ -1915,7 +1915,7 @@ struct HandleDumpFocusCommand : System<PendingE2ECommand> {
     if (ctx->focus_id != ctx->ROOT) {
       auto opt = ui::UICollectionHolder::getEntityForID(ctx->focus_id);
       holder = (opt.valid() && opt.asE().template has<ui::UIComponentDebug>())
-                   ? opt.asE().template get<ui::UIComponentDebug>().name()
+                   ? std::string(opt.asE().template get<ui::UIComponentDebug>().name())
                    : std::format("entity {}", ctx->focus_id);
     }
     log_info("[E2E] dump_focus: '{}' holds focus, set by {}", holder,
