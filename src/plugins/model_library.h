@@ -90,10 +90,10 @@ struct Json {
   enum Type { Null, Num, Str, Arr, Obj } type = Null;
   double num = 0; std::string str;
   std::vector<Json> arr;
-  std::vector<std::pair<std::string, Json>> obj;
+  std::vector<std::string> keys;
+  std::vector<Json> values; // one per key
   const Json *find(const char *key) const {
-    if (type != Obj) return nullptr;
-    for (auto &[k, v] : obj) if (k == key) return &v;
+    for (std::size_t i = 0; i < keys.size(); i++) if (keys[i] == key) return &values[i];
     return nullptr;
   }
 };
@@ -140,7 +140,7 @@ struct Parser {
       ws(); std::string key; if (!string(key)) return false;
       ws(); if (p >= end || *p++ != ':') return false;
       ws(); Json v; if (!value(v)) return false;
-      out.obj.emplace_back(std::move(key), std::move(v));
+      out.keys.push_back(std::move(key)); out.values.push_back(std::move(v));
       ws(); if (p < end && *p == ',') { p++; continue; }
       if (p < end && *p == '}') { p++; return true; }
       return false;
