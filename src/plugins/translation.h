@@ -14,6 +14,9 @@
 #include <map>
 #include <set>
 #include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "../core/base_component.h"
@@ -22,6 +25,7 @@
 #include "../developer.h"
 #include "language.h" // translation::Language (kept here so existing users are unaffected)
 #include "../logging.h"
+#include "../warn_once.h"
 #include "ui/inline_objects.h"
 #include "ui/text_units.h"
 
@@ -60,51 +64,134 @@ public:
   [[nodiscard]] size_t size() const { return content.size(); }
   void resize(size_t len) { content.resize(len); }
 
-  template <typename ParamNameMap>
-  auto &set_param(const ParamEnum &param, const std::string &arg,
-                  const ParamNameMap &param_map) {
-    if (!formatted)
-      formatted = true;
-    params[param] = arg;
-    param_name_map = &param_map;
+  // The string itself is the Other form, and the fallback for a category
+  // a locale didn't write, so existing catalogs are already plural-ready.
+  auto &with_plural(PluralCategory category, std::string text) {
+    if (category == PluralCategory::Other)
+      content = std::move(text);
+    else
+      plurals[category] = std::move(text);
     return *this;
+  }
+
+  [[nodiscard]] const std::map<PluralCategory, std::string> &
+  plural_forms() const {
+    return plurals;
+  }
+
+  [[nodiscard]] TranslatableString for_count(Language language,
+                                             long long count) const {
+    const auto it = plurals.find(plural_category(language, count));
+    TranslatableString out(it == plurals.end() ? content : it->second,
+                           description);
+    out.no_translate = no_translate;
+    out.params = params;
+    return out;
+  }
+
+  // Without a map the placeholder is the param's enum name, which is what
+  // Kart's and Chef's maps spelled out by hand for every param.
+  template <typename T>
+  auto &set_param(const ParamEnum &param, const T &arg) {
+    return store_param(param, std::string(magic_enum::enum_name(param)), arg);
   }
 
   template <typename T, typename ParamNameMap>
   auto &set_param(const ParamEnum &param, const T &arg,
                   const ParamNameMap &param_map) {
-    return set_param(param, fmt::format("{}", arg), param_map);
+    return store_param(
+        param,
+        param_map.contains(param)
+            ? param_map.at(param)
+            : std::string(magic_enum::enum_name(param)),
+        arg);
   }
 
-  template <typename ParamNameMap>
-  auto &set_param(const ParamEnum &param, const TranslatableString &arg,
-                  const ParamNameMap &param_map) {
-    return set_param(param, fmt::format("{}", arg.underlying_TL_ONLY()),
-                     param_map);
-  }
+  [[nodiscard]] bool is_formatted() const { return !params.empty(); }
 
-  [[nodiscard]] bool is_formatted() const { return formatted; }
+  [[nodiscard]] fmt::dynamic_format_arg_store<fmt::format_context>
+  get_params() const {
+    return make_params(
+        [](const ParamEnum &, const StoredParam &p) { return p.name; });
+  }
 
   template <typename ParamNameMap>
   fmt::dynamic_format_arg_store<fmt::format_context>
   get_params(const ParamNameMap &param_map) const {
+    return make_params([&](const ParamEnum &param, const StoredParam &) {
+      return param_map.contains(param) ? param_map.at(param) : std::string{};
+    });
+  }
+
+  [[nodiscard]] std::string format() const {
+    return format_using([&] { return get_params(); });
+  }
+
+  template <typename ParamNameMap>
+  std::string format(const ParamNameMap &param_map) const {
+    return format_using([&] { return get_params(param_map); });
+  }
+
+  operator std::string() const { return format(); }
+
+private:
+  // Numbers stay numbers, so "{time:.1f}" reaches fmt typed. Float and
+  // double stay apart: widening 0.1f prints 0.10000000149011612.
+  using ParamValue = std::variant<std::string, bool, long long,
+                                  unsigned long long, float, double>;
+  struct StoredParam {
+    std::string name;
+    ParamValue value;
+  };
+
+  template <typename T> static ParamValue param_value(const T &arg) {
+    using Value = std::decay_t<T>;
+    if constexpr (std::is_same_v<Value, TranslatableString>) {
+      return std::string(arg.underlying_TL_ONLY());
+    } else if constexpr (std::is_same_v<Value, bool> ||
+                         std::is_same_v<Value, float> ||
+                         std::is_same_v<Value, double>) {
+      return arg;
+    } else if constexpr (std::is_integral_v<Value> &&
+                         !std::is_same_v<Value, char>) {
+      if constexpr (std::is_signed_v<Value>)
+        return static_cast<long long>(arg);
+      else
+        return static_cast<unsigned long long>(arg);
+    } else {
+      return fmt::format("{}", arg);
+    }
+  }
+
+  template <typename T>
+  auto &store_param(const ParamEnum &param, std::string name, const T &arg) {
+    params[param] = StoredParam{std::move(name), param_value(arg)};
+    return *this;
+  }
+
+  template <typename NameFor>
+  fmt::dynamic_format_arg_store<fmt::format_context>
+  make_params(NameFor name_for) const {
     fmt::dynamic_format_arg_store<fmt::format_context> store;
-    for (const auto &kv : params) {
-      if (param_map.contains(kv.first)) {
-        const char *param_name = param_map.at(kv.first).c_str();
-        store.push_back(fmt::arg(param_name, kv.second));
-      }
+    for (const auto &[param, stored] : params) {
+      const std::string name = name_for(param, stored);
+      if (name.empty())
+        continue;
+      std::visit(
+          [&](const auto &value) {
+            store.push_back(fmt::arg(name.c_str(), value));
+          },
+          stored.value);
     }
     return store;
   }
 
-  // Named entry point; the conversion operator below delegates here.
-  template <typename ParamNameMap>
-  std::string format(const ParamNameMap &param_map) const {
+  template <typename GetParams>
+  std::string format_using(GetParams get) const {
     if (skip_translate() || !is_formatted())
       return underlying_TL_ONLY();
     try {
-      return fmt::vformat(underlying_TL_ONLY(), get_params(param_map));
+      return fmt::vformat(underlying_TL_ONLY(), get());
     } catch (const std::exception &e) {
       // Translator typos must render the raw string, not throw mid-frame.
       log_error("translation format failed for \"{}\": {}",
@@ -113,24 +200,11 @@ public:
     }
   }
 
-  template <typename ParamNameMap> operator std::string() const {
-    if (skip_translate())
-      return underlying_TL_ONLY();
-    if (is_formatted() && param_name_map) {
-      const ParamNameMap *map_ptr =
-          reinterpret_cast<const ParamNameMap *>(param_name_map);
-      return format(*map_ptr);
-    }
-    return underlying_TL_ONLY();
-  }
-
-private:
   std::string content;
   std::string description;
-  std::map<ParamEnum, std::string> params;
-  bool formatted = false;
+  std::map<PluralCategory, std::string> plurals;
+  std::map<ParamEnum, StoredParam> params;
   bool no_translate = false;
-  const void *param_name_map = nullptr;
 };
 
 template <typename StringKeyEnum, typename ParamEnum, typename FontIDEnum,
@@ -169,25 +243,47 @@ struct translation_plugin : developer::Plugin {
       return empty;
     }
 
+    // The supplying language too: an English fallback takes English
+    // plural rules, however the viewer is set.
+    std::pair<Language, const TranslatableStringType *>
+    find(StringKeyEnum key) const {
+      const Language supplier = translations.contains(current_language)
+                                    ? current_language
+                                    : Language::English;
+      const auto &strings = get_translations_for_language(current_language);
+      const auto it = strings.find(key);
+      if (it != strings.end())
+        return {supplier, &it->second};
+      // Once per language and key. Lookups run per frame, so a missing
+      // string used to print sixty lines a second.
+      warn_once(std::make_pair(current_language, key),
+                "Translation not found for key: {}",
+                magic_enum::enum_name(key));
+      return {supplier, nullptr};
+    }
+
     std::string get_string(StringKeyEnum key) const {
-      const auto &trans_map = get_translations_for_language(current_language);
-      auto it = trans_map.find(key);
-      if (it != trans_map.end()) {
-        return it->second.get_text();
-      }
-      log_warn("Translation not found for key: {}", magic_enum::enum_name(key));
-      return "MISSING_TRANSLATION";
+      const auto *found = find(key).second;
+      return found ? found->get_text() : "MISSING_TRANSLATION";
     }
 
     TranslatableStringType get_translatable_string(StringKeyEnum key) const {
-      const auto &trans_map = get_translations_for_language(current_language);
-      auto it = trans_map.find(key);
-      if (it != trans_map.end()) {
-        return TranslatableStringType(it->second.get_text(),
-                                      it->second.get_description());
-      }
-      log_warn("Translation not found for key: {}", magic_enum::enum_name(key));
-      return TranslatableStringType("MISSING_TRANSLATION", true);
+      const auto *found = find(key).second;
+      return found ? *found
+                   : TranslatableStringType("MISSING_TRANSLATION", true);
+    }
+
+    // Selection and the displayed count are the same number, so a screen
+    // cannot pick the One form and show 3.
+    TranslatableStringType get_plural_string(StringKeyEnum key,
+                                             ParamEnum count_param,
+                                             long long count) const {
+      const auto [supplier, found] = find(key);
+      if (!found)
+        return TranslatableStringType("MISSING_TRANSLATION", true);
+      TranslatableStringType out = found->for_count(supplier, count);
+      out.set_param(count_param, count, param_name_map);
+      return out;
     }
   };
 
@@ -230,14 +326,30 @@ struct translation_plugin : developer::Plugin {
         const auto it = strings.find(key);
         if (it == strings.end())
           continue; // untranslated falls back, which isn't this check's job
-        auto want = ui::inline_tokens(source.get_text());
-        auto got = ui::inline_tokens(it->second.get_text());
-        std::sort(want.begin(), want.end());
-        std::sort(got.begin(), got.end());
-        if (want != got)
+        const auto differ = [](std::string_view text,
+                               std::string_view against) {
+          auto want = ui::inline_tokens(against);
+          auto got = ui::inline_tokens(text);
+          std::sort(want.begin(), want.end());
+          std::sort(got.begin(), got.end());
+          return want != got;
+        };
+        if (differ(it->second.get_text(), source.get_text()))
           out.push_back(fmt::format(
               "{} {}: inline tokens differ from English",
               magic_enum::enum_name(language), magic_enum::enum_name(key)));
+        for (const auto &[category, text] : it->second.plural_forms()) {
+          const auto english_form = source.plural_forms().find(category);
+          const std::string &against =
+              english_form == source.plural_forms().end()
+                  ? source.get_text()
+                  : english_form->second;
+          if (differ(text, against))
+            out.push_back(fmt::format(
+                "{} {} {}: inline tokens differ from English",
+                magic_enum::enum_name(language), magic_enum::enum_name(key),
+                magic_enum::enum_name(category)));
+        }
       }
     }
     return out;
@@ -259,6 +371,16 @@ struct translation_plugin : developer::Plugin {
       return TranslatableStringType("MISSING_TRANSLATION", true);
     }
     return provides->get_translatable_string(key);
+  }
+
+  static TranslatableStringType
+  get_plural_string(StringKeyEnum key, ParamEnum count_param, long long count) {
+    auto *provides = EntityHelper::get_singleton_cmp<ProvidesTranslation>();
+    if (!provides) {
+      log_error("Translation plugin not initialized");
+      return TranslatableStringType("MISSING_TRANSLATION", true);
+    }
+    return provides->get_plural_string(key, count_param, count);
   }
 
   static void set_language(Language language) {
@@ -344,6 +466,8 @@ struct translation_plugin : developer::Plugin {
       std::string all_chars;
       for (const auto &[key, value] : translations) {
         all_chars += value.get_text();
+        for (const auto &form : value.plural_forms())
+          all_chars += form.second;
       }
 
       std::string_view chars(all_chars);
