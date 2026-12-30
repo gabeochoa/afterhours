@@ -17,6 +17,7 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "../small_vector.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -1104,6 +1105,8 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t required_modifiers = 0;
         bool has_explicit_modifiers = false;
+        // Distinct inputs in the entry's list; hand-built reads 1.
+        int press_count = 1;
 
         ActionDone() = default;
         ActionDone(const ActionDone &) = default;
@@ -1113,7 +1116,7 @@ struct input : developer::Plugin {
 
         ActionDone(DeviceMedium m, GamepadID i, int a, float amount,
                    float length, KeyCode key = 0, uint8_t mods = 0,
-                   bool explicit_mods = false)
+                   bool explicit_mods = false, int presses = 1)
             : medium(m),
               id(i),
               action(a),
@@ -1121,7 +1124,8 @@ struct input : developer::Plugin {
               length_pressed(length),
               matched_key(key),
               required_modifiers(mods),
-              has_explicit_modifiers(explicit_mods) {}
+              has_explicit_modifiers(explicit_mods),
+              press_count(presses) {}
     };
 
     using ActionDoneInputAction = ActionDone;
@@ -1312,6 +1316,7 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t matched_modifiers = 0;
         bool matched_explicit = false;
+        int press_count = 0;
         BindingActivity activity;
     };
 
@@ -1323,6 +1328,14 @@ struct input : developer::Plugin {
         ModCheckFn mod_check) {
         ActionCheckResult result;
         uint8_t current_mods = modifiers_from(mod_check);
+        // Keys bare, axes by direction. Stack first: this runs per action per pad.
+        SmallVector<AnyInput, 8> fired;
+        const auto note_fired = [&](const AnyInput &physical) {
+            if (std::find(fired.begin(), fired.end(), physical) != fired.end())
+                return;
+            fired.push_back(physical);
+            ++result.press_count;
+        };
         for (const auto &inp : valid_inputs) {
             DeviceMedium temp_medium = DeviceMedium::None;
             float temp = 0.f;
@@ -1354,6 +1367,7 @@ struct input : developer::Plugin {
                 temp = visit_mouse_axis(std::get<3>(inp));
             }
             if (!std::isfinite(temp) || temp <= 0) continue;
+            note_fired(inp.index() == 0 ? AnyInput{KeyChord{key}} : inp);
             if (temp_medium == DeviceMedium::Keyboard) result.activity.keyboard = true;
             if (temp_medium == DeviceMedium::GamepadButton) result.activity.gamepad_button = true;
             if (temp_medium == DeviceMedium::GamepadAxis) {
@@ -1679,7 +1693,8 @@ struct input : developer::Plugin {
                     dest.push_back(ActionDone(r.medium, gid, action, r.value,
                                              dt, r.matched_key,
                                              r.matched_modifiers,
-                                             r.matched_explicit));
+                                             r.matched_explicit,
+                                             r.press_count));
             };
 
             for (const auto &kv : input_mapper.mapping) {
@@ -2265,7 +2280,8 @@ struct LayeredInputSystem
                 dest.push_back(input::ActionDone(r.medium, gid, action, r.value,
                                                  dt, r.matched_key,
                                                  r.matched_modifiers,
-                                                 r.matched_explicit));
+                                                 r.matched_explicit,
+                                                 r.press_count));
             return r.value > 0.f;
         };
 
