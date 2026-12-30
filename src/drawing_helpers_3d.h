@@ -187,11 +187,13 @@ inline CpuMesh mesh_cylinder(float radius_top, float radius_bottom,
                          radius_top * std::sin(a0)};
     const Vector3Type t1{radius_top * std::cos(a1), hy,
                          radius_top * std::sin(a1)};
-    detail_3d::push_quad(mesh, b0, b1, t1, t0);
+    // Angles run from +x toward +z, so b1 is the side's left edge seen
+    // from outside; starting at b0 winds the whole solid inward.
+    detail_3d::push_quad(mesh, b1, b0, t0, t1);
     if (radius_top > 0.f)
-      detail_3d::push_quad(mesh, {0, hy, 0}, t0, t1, t1);
+      detail_3d::push_quad(mesh, {0, hy, 0}, t1, t0, t0);
     if (radius_bottom > 0.f)
-      detail_3d::push_quad(mesh, {0, -hy, 0}, b1, b0, b0);
+      detail_3d::push_quad(mesh, {0, -hy, 0}, b0, b1, b1);
   }
   return mesh;
 }
@@ -219,8 +221,8 @@ inline CpuMesh mesh_torus(float radius, float size, int rings, int slices) {
       const Vector3Type a = pt(u0, v0), b = pt(u1, v0), c = pt(u1, v1),
                         d = pt(u0, v1);
       const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-      mesh.vertices.insert(mesh.vertices.end(), {a, b, c, d});
-      for (Vector3Type v : {a, b, c, d}) {
+      mesh.vertices.insert(mesh.vertices.end(), {a, d, c, b});
+      for (Vector3Type v : {a, d, c, b}) {
         const Vector3Type centre{major * std::cos(std::atan2(v.z, v.x)), 0,
                                  major * std::sin(std::atan2(v.z, v.x))};
         mesh.normals.push_back(detail_3d::v3_norm(detail_3d::v3_sub(v, centre)));
@@ -230,7 +232,7 @@ inline CpuMesh mesh_torus(float radius, float size, int rings, int slices) {
       const float tv0 = static_cast<float>(slice) / slices;
       const float tv1 = static_cast<float>(slice + 1) / slices;
       mesh.texcoords.insert(mesh.texcoords.end(),
-                            {{tu0, tv0}, {tu1, tv0}, {tu1, tv1}, {tu0, tv1}});
+                            {{tu0, tv0}, {tu0, tv1}, {tu1, tv1}, {tu1, tv0}});
       mesh.indices.insert(mesh.indices.end(),
                           {base, base + 1, base + 2, base, base + 2, base + 3});
     }

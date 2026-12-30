@@ -479,7 +479,7 @@ inline bool save(const Baked &baked, const std::string &prefix) {
     return false;
   FILE *f = std::fopen((prefix + ".cards").c_str(), "w");
   if (!f) return false;
-  std::fprintf(f, "grid %d\ntile %d\nradius %f\ncenter %f %f %f\n", m.grid,
+  std::fprintf(f, "grid %d\ntile %d\nradius %.9g\ncenter %.9g %.9g %.9g\n", m.grid,
                m.tile, static_cast<double>(m.radius),
                static_cast<double>(m.center.x),
                static_cast<double>(m.center.y),

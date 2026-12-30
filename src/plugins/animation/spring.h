@@ -106,7 +106,7 @@ static float spring_settle_time(const Spring &s, const SpringState &st) {
     return decay * (amp_d + grow_d * t) <= eps_d &&
            decay * (amp_v + grow_v * t) <= eps_v;
   };
-  float hi = s.response;
+  float hi = std::max(s.response, 1e-4f);
   for (int i = 0; i < 32 && !under(hi); ++i)
     hi *= 2.f;
   float lo = 0.f;
