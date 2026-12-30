@@ -76,7 +76,11 @@ private:
 #ifdef AFTER_HOURS_UI_SINGLE_COLLECTION
   UICollectionHolder() : collection(EntityHelper::get_default_collection()) {}
 #else
-  UICollectionHolder() : collection(own_collection) {}
+  UICollectionHolder() : collection(own_collection) {
+    own_collection.on_singleton_removed = [](const Entity *entity) {
+      EntityHelper::get_default_collection().forget_singleton(entity);
+    };
+  }
 #endif
 };
 
