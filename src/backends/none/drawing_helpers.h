@@ -663,17 +663,46 @@ inline void backend_draw_vertex_array_elements_instanced(int count,
 }
 inline void backend_set_uniform(int, const void *, int, int) {}
 inline void backend_set_uniform_matrix(int, MatrixType) {}
-inline std::uint32_t backend_load_framebuffer() { return vao_next_id()++; }
-inline void backend_unload_framebuffer(std::uint32_t) {}
-inline void backend_framebuffer_attach(std::uint32_t, TextureType, int, int) {}
-inline bool backend_framebuffer_complete(std::uint32_t) { return true; }
+// Completeness and size answer from the colour attachment, as on sokol.
+inline std::unordered_map<std::uint32_t, TextureType> &fb_store() {
+  static std::unordered_map<std::uint32_t, TextureType> m;
+  return m;
+}
+inline std::uint32_t backend_load_framebuffer() {
+  const std::uint32_t id = vao_next_id()++;
+  fb_store()[id] = TextureType{};
+  return id;
+}
+inline void backend_unload_framebuffer(std::uint32_t id) {
+  fb_store().erase(id);
+  if (active_fb_id() == id)
+    active_fb_id() = 0;
+}
+inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
+                                       int attach_type, int) {
+  if (auto it = fb_store().find(fb);
+      it != fb_store().end() && attach_type == 0)
+    it->second = texture;
+}
+inline bool backend_framebuffer_complete(std::uint32_t fb) {
+  const auto it = fb_store().find(fb);
+  return it != fb_store().end() && it->second.width > 0.f &&
+         it->second.height > 0.f;
+}
 inline void backend_enable_framebuffer(std::uint32_t fb) {
-  active_fb_id() = fb;
+  if (backend_framebuffer_complete(fb))
+    active_fb_id() = fb;
 }
 inline void backend_disable_framebuffer() { active_fb_id() = 0; }
 inline std::uint32_t backend_get_active_framebuffer() { return active_fb_id(); }
-inline int backend_get_framebuffer_width() { return 0; }
-inline int backend_get_framebuffer_height() { return 0; }
+inline int backend_get_framebuffer_width() {
+  const auto it = fb_store().find(active_fb_id());
+  return it == fb_store().end() ? 0 : static_cast<int>(it->second.width);
+}
+inline int backend_get_framebuffer_height() {
+  const auto it = fb_store().find(active_fb_id());
+  return it == fb_store().end() ? 0 : static_cast<int>(it->second.height);
+}
 inline TextureType backend_load_texture_depth(int w, int h, bool) {
   TextureType tex{};
   tex.width = static_cast<float>(w);

@@ -135,7 +135,7 @@ afterhours names six value types through macros, so a game can hand it its own:
 | `Vector3Type` | `raylib::Vector3` | `MyVec3` | `x, y, z` |
 | `RectangleType` | `raylib::Rectangle` | `MyRectangle` | `x, y, width, height` |
 | `ColorType` | `raylib::Color` | `MyColor` | `r, g, b, a` (`unsigned char`) |
-| `FontType` | `raylib::Font` | `MyFont` (empty) | none |
+| `FontType` | `raylib::Font` | `MyFont` | none (psx adds a budget id) |
 | `TextureType` | `raylib::Texture2D` | `MyTexture` | `width, height` (sokol adds GPU ids, psx adds a budget id) |
 
 All six are optional. To use your own type, `#define` the macro (or pass `-D`) before the first afterhours include. Any afterhours header can be the first, because they all pull in `developer.h`, which reads the macros once. Define one any later and afterhours and your code end up using different types.

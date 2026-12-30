@@ -344,11 +344,15 @@ inline afterhours::Font get_default_font() {
 inline afterhours::Font get_unset_font() { return get_default_font(); }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
+  if (w <= 0 || h <= 0)
+    return {};
+  const psx::budget::TextureAlloc alloc =
+      psx::budget::alloc_render_target(w, h, "render texture");
+  if (psx::budget::config().strict && !alloc.ok)
+    return {};
   graphics::RenderTextureType rt;
   rt.width = w;
   rt.height = h;
-  const psx::budget::TextureAlloc alloc =
-      psx::budget::alloc_render_target(w, h, "render texture");
   rt.budget_id = alloc.id;
   return rt;
 }
@@ -427,6 +431,8 @@ inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
 
 inline TextureType make_budgeted_texture(int w, int h, const char *name) {
+  if (w <= 0 || h <= 0)
+    return TextureType{};
   const psx::budget::TextureAlloc alloc =
       psx::budget::alloc_texture(w, h, name);
   if (psx::budget::config().strict && !alloc.ok)

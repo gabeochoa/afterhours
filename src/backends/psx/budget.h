@@ -118,7 +118,7 @@ inline void apply_config(BudgetState &s) {
     s.profile.render = *s.config.render_override;
   s.vram.reset(s.profile.vram_width_px, s.profile.vram_height_px);
   s.allocs.clear();
-  s.next_id = 1;
+  // Ids never go back, so a stale handle can't free a new allocation.
   s.overspill_bytes = 0;
   s.texture_count = 0;
   s.render_target_count = 0;
@@ -189,18 +189,23 @@ inline TextureAlloc alloc_impl(int width_px, int height_px, int bpp,
       return out;
   }
 
+  bool clut_failed = false;
   if (s.profile.textures_use_clut && !is_render_target) {
     const int clut = clut_units(out.bpp);
     if (clut > 0) {
-      if (auto rect = s.vram.allocate(clut, 1)) {
+      out.bytes += static_cast<std::size_t>(clut) * 2u;
+      if (auto rect = s.vram.allocate(clut, 1))
         out.clut_rect = *rect;
-        out.bytes += rect->bytes();
-      }
+      else
+        clut_failed = true;
     }
   }
 
-  auto placed =
-      s.vram.allocate(units_for_row(width_px, out.bpp), height_px);
+  // A paletted texture without its CLUT cannot draw.
+  auto placed = clut_failed
+                    ? std::nullopt
+                    : s.vram.allocate(units_for_row(width_px, out.bpp),
+                                      height_px);
   if (!placed.has_value()) {
     if (out.clut_rect.valid()) {
       s.vram.free(out.clut_rect);

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../../developer.h"
+#include "../../graphics_common.h"
 #include "../../warn_once.h"
 #include "budget.h"
 
@@ -14,39 +15,31 @@ namespace afterhours {
 
 using Font = FontType;
 
-inline void charge_font_atlas(const char *what) {
-  psx::budget::alloc_texture(256, 256, what);
+inline Font charge_font_atlas(const char *what) {
+  return Font{psx::budget::alloc_texture(256, 256, what).id};
 }
 
 inline Font load_font_from_file(const char *path, int = 0) {
-  charge_font_atlas(path ? path : "font atlas");
-  return Font();
+  return charge_font_atlas(path ? path : "font atlas");
 }
 inline Font load_font_from_file_with_codepoints(const char *path, int *, int,
                                                 int = 32) {
   log_warn("Codepoint-based font loading not supported without a backend");
-  charge_font_atlas(path ? path : "font atlas");
-  return Font();
+  return charge_font_atlas(path ? path : "font atlas");
 }
 inline Font load_font_from_memory(const unsigned char *, int, const char *,
                                   int = 0) {
-  charge_font_atlas("font atlas (memory)");
-  return Font();
+  return charge_font_atlas("font atlas (memory)");
 }
 
-inline int *remove_duplicate_codepoints(int *, int,
-                                        int *codepointsResultCount) {
-  if (codepointsResultCount)
-    *codepointsResultCount = 0;
-  return nullptr;
+inline void unload_font(Font &font) {
+  psx::budget::free_texture(font.budget_id);
+  font = Font();
 }
-
-inline void unload_font(Font &font) { font = Font(); }
 
 inline Font load_font_for_string(const std::string &, const std::string &,
                                  int = 96) {
-  charge_font_atlas("font atlas (string)");
-  return Font();
+  return charge_font_atlas("font atlas (string)");
 }
 using MeasureTextFn =
     std::function<Vector2Type(const char *, float /*size*/, float /*spacing*/)>;
@@ -84,9 +77,9 @@ inline float monospace_cell_advance(const Font font, const float size) {
 inline float get_first_glyph_bearing(const Font, const char *, float) {
   return 0.0f;
 }
-// Every face is the same empty handle here, so unloading one must not be
-// read as freeing a face another name still uses.
-inline bool font_same_face(const Font, const Font) { return true; }
+inline bool font_same_face(const Font a, const Font b) {
+  return a.budget_id == b.budget_id;
+}
 inline bool is_font_loaded(const Font &) { return false; }
 inline float text_ascent(const Font, const float size) {
   return size > 0.f ? size * 0.8f : 0.f;

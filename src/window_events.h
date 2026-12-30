@@ -26,6 +26,7 @@ struct State {
   std::mutex mutex;
   std::vector<Event> pending;
   bool occluded = false;
+  bool suspended = false;
   float scale = 0.f;
 };
 inline State &state() {
@@ -37,10 +38,14 @@ inline State &state() {
 inline void push(Event e) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  if (e.type == Type::Occluded || e.type == Type::Suspended)
+  if (e.type == Type::Occluded)
     s.occluded = true;
-  if (e.type == Type::Revealed || e.type == Type::Resumed)
+  if (e.type == Type::Revealed)
     s.occluded = false;
+  if (e.type == Type::Suspended)
+    s.suspended = true;
+  if (e.type == Type::Resumed)
+    s.suspended = false;
   if (e.scale > 0.f)
     s.scale = e.scale;
   s.pending.push_back(e);
@@ -57,7 +62,7 @@ inline std::vector<Event> take() {
 inline bool occluded() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  return s.occluded;
+  return s.occluded || s.suspended;
 }
 
 inline float last_scale() {
@@ -71,6 +76,7 @@ inline void clear() {
   std::lock_guard lock(s.mutex);
   s.pending.clear();
   s.occluded = false;
+  s.suspended = false;
   s.scale = 0.f;
 }
 

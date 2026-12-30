@@ -3,9 +3,11 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -563,3 +565,26 @@ inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
 }
 
 } // namespace afterhours::graphics
+
+namespace afterhours {
+
+// Returns a newly allocated array in first-seen order, which the caller frees.
+inline int *remove_duplicate_codepoints(int *codepoints, int codepointCount,
+                                        int *codepointsResultCount) {
+  if (codepointsResultCount)
+    *codepointsResultCount = 0;
+  if (!codepoints || codepointCount <= 0 || !codepointsResultCount)
+    return nullptr;
+  int *unique = static_cast<int *>(
+      std::calloc(static_cast<std::size_t>(codepointCount), sizeof(int)));
+  if (!unique)
+    return nullptr;
+  int count = 0;
+  for (int i = 0; i < codepointCount; ++i)
+    if (std::find(unique, unique + count, codepoints[i]) == unique + count)
+      unique[count++] = codepoints[i];
+  *codepointsResultCount = count;
+  return unique;
+}
+
+} // namespace afterhours
