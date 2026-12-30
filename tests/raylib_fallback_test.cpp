@@ -1,20 +1,10 @@
+#include "check.h"
+
 #include <afterhours/src/backends/raylib/font_helper.h>
 
 #include <cstdio>
 #include <filesystem>
 #include <string>
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static std::string fixture(const char *name) {
   return (std::filesystem::path(AFTERHOURS_TEST_FIXTURES) / name).string();
@@ -74,6 +64,5 @@ int main() {
   check(std::fabs(measured - expected) < 0.01f,
         "measure_text sums the runs the way draw_text_ex places them");
 
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

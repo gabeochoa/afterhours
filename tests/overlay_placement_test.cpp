@@ -3,6 +3,8 @@
 // all three need and all three hand-rolled downstream -- anchored placement
 // with edge flipping.
 
+#include "check.h"
+
 #include <afterhours/src/plugins/ui/overlay.h>
 
 #include <cstdio>
@@ -10,18 +12,6 @@
 
 namespace ov = afterhours::ui::overlay;
 using ov::Placement;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static constexpr float SW = 800.f;
 static constexpr float SH = 600.f;
@@ -98,11 +88,5 @@ int main() {
     check(p.x == 0.f && p.y == 0.f, "an oversized overlay clamps to the origin");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

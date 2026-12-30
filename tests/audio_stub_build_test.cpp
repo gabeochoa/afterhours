@@ -5,6 +5,8 @@
 
 #define AFTER_HOURS_USE_NONE
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <afterhours/src/plugins/sound_system.h>
 
 #include <cstdio>
@@ -14,17 +16,6 @@ namespace ah = afterhours;
 using SoundLibrary = ah::sound_system::SoundLibrary;
 using MusicLibrary = ah::sound_system::MusicLibrary;
 using Playback = ah::sound_system::SoundPlaybackSystem;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const char *what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    std::fprintf(stderr, "  FAIL: %s\n", what);
-  }
-}
 
 int main() {
   static_assert(std::is_same_v<ah::SoundType, ah::SoundStub>,
@@ -67,6 +58,6 @@ int main() {
   check(!voice.valid(), "stub voice stops");
 
   sounds.unload_all();
-  std::printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+
+  return report();
 }

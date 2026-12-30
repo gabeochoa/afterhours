@@ -287,21 +287,6 @@ struct FontSizing {
     return std::abs(medium);
   }
 
-  // Check if a value was user-set (positive) vs interpolated (negative)
-  bool is_user_set(Tier tier) const {
-    switch (tier) {
-    case Tier::Small:
-      return small > 0;
-    case Tier::Medium:
-      return medium > 0;
-    case Tier::Large:
-      return large > 0;
-    case Tier::XL:
-      return xl > 0;
-    }
-    return false;
-  }
-
   // clang-format off
   // Compute interpolated values from user-set ones
   FontSizing &finalize() {
@@ -848,18 +833,6 @@ struct ThemeDefaults {
 
   Theme get_theme() const { return theme; }
 
-  // Validate that the current theme meets WCAG AA accessibility standards.
-  // Returns true if the theme passes, false otherwise.
-  // This is an optional utility - not enforced automatically.
-  bool validate_theme_accessibility() const {
-    bool valid = theme.validate_accessibility();
-    if (!valid) {
-      log_warn("Theme does not meet WCAG AA contrast requirements. "
-               "Consider adjusting font/background colors for better "
-               "accessibility.");
-    }
-    return valid;
-  }
 };
 
 } // namespace imm

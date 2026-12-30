@@ -11,8 +11,6 @@
 /// - selection.h        - TextSelection for multi-line/selection support
 /// - line_index.h       - LineIndex for offset/row/column mapping
 /// - text_layout.h      - TextLayoutCache for word wrap and visual line mapping
-/// - systems.h          - ECS systems for text editing (blink, line index,
-/// selection)
 /// - component.h        - The text_input() immediate-mode widget
 /// - raw_text_edit.h    - RawTextEdit + update_raw_text_edit: the same
 ///                        editing with no widget, for hand-drawn fields
@@ -49,7 +47,6 @@
 #include "selection.h"
 #include "state.h"
 #include "storage.h"
-#include "systems.h"
 #include "text_area.h"
 #include "text_area_state.h"
 #include "text_layout.h"

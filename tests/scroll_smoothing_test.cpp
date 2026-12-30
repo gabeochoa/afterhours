@@ -7,6 +7,8 @@
 
 #define AFTER_HOURS_USE_NONE
 
+#include "check.h"
+
 #include <afterhours/src/plugins/ui/components.h>
 
 #include <cmath>
@@ -15,18 +17,6 @@
 
 using afterhours::ui::HasScrollView;
 using afterhours::ui::scrollbar_geometry;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static HasScrollView make_view(float smoothing) {
   HasScrollView sv;
@@ -175,7 +165,6 @@ int main() {
           "horizontal track sits on the bottom edge");
   }
 
-
   {
     afterhours::motion::set_instant(true);
     HasScrollView sv = make_view(0.25f);
@@ -198,11 +187,5 @@ int main() {
           "glide resumes once instant motion is off");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <cstdio>
 #include <string>
 
@@ -9,14 +11,6 @@
 using namespace afterhours;
 using list_menu::Input;
 using list_menu::State;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) checks_passed++;
-  else fprintf(stderr, "  FAIL: %s\n", what.c_str());
-}
 
 static Input key(bool Input::*f) { Input i; i.*f = true; return i; }
 
@@ -143,6 +137,5 @@ int main() {
     check(r.activated && s.selected == 0, "key overload: Enter activates");
   }
 
-  printf("list_menu_test: %d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

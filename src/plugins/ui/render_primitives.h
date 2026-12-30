@@ -1143,17 +1143,10 @@ public:
         ++i;
         break;
       }
-      case RenderPrimitiveType::Rectangle: {
-        size_t batch_end = find_batch_end(commands, i);
-        render_rectangle_batch(commands, i, batch_end);
-        statistics.rectangle_batches++;
-        i = batch_end;
-        break;
-      }
-
+      case RenderPrimitiveType::Rectangle:
       case RenderPrimitiveType::RoundedRectangle: {
         size_t batch_end = find_batch_end(commands, i);
-        render_rounded_rectangle_batch(commands, i, batch_end);
+        render_rectangle_batch(commands, i, batch_end);
         statistics.rectangle_batches++;
         i = batch_end;
         break;
@@ -1366,31 +1359,6 @@ private:
 
   void render_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
                               size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) {
-      capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
-      const auto &rect = cmds[i].data.rectangle;
-      const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
-      const float cx = has_center ? rect.rot_center_x
-                                  : rect.rect.x + rect.rect.width * .5f;
-      const float cy = has_center ? rect.rot_center_y
-                                  : rect.rect.y + rect.rect.height * .5f;
-      if (rect.rotation != 0.f && has_center &&
-          (cx != rect.rect.x + rect.rect.width * .5f ||
-           cy != rect.rect.y + rect.rect.height * .5f)) {
-        push_rotation(cx, cy, rect.rotation);
-        draw_rectangle_rounded(rect.rect, 0.0f, 0, rect.fill_color,
-                               std::bitset<4>().reset());
-        pop_rotation();
-      } else {
-        draw_rectangle_rounded_rotated(rect.rect, 0.0f, 0, rect.fill_color,
-                                       std::bitset<4>().reset(), rect.rotation);
-      }
-      note_draw();
-    }
-  }
-
-  void render_rounded_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
-                                      size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {
       capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
       const auto &rect = cmds[i].data.rectangle;

@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/plugins/ui/rounded_corners.h>
 
 #include <cstdio>
@@ -7,17 +9,6 @@
 // (raylib DrawRectangleCustom argument order, sokol fan) share one layout --
 // bit 3 = top-left, 2 = top-right, 1 = bottom-left, 0 = bottom-right -- and
 // every UI bitset flows to them unchanged, so the named API must agree.
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 int main() {
   using namespace afterhours::ui::imm;
@@ -50,11 +41,5 @@ int main() {
           "sharp(TOP_LEFT) clears the top-left bit");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

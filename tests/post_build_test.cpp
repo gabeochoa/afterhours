@@ -1,4 +1,6 @@
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <fmt/format.h>
 #define AFTER_HOURS_IMM_UI
 #include <afterhours/src/plugins/ui.h>
@@ -10,16 +12,6 @@
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
-
-static int checks_run = 0, checks_passed = 0;
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond)
-    checks_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-}
-#define CHECK(e) check((e), #e, __LINE__)
 
 static std::string g_order;
 static float g_width_seen = 0.f;
@@ -108,11 +100,5 @@ int main() {
   CHECK(g_width_seen > 0.f);
   CHECK(g_stale_runs == 0);
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

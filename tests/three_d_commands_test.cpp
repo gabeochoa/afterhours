@@ -2,6 +2,8 @@
     !defined(AFTER_HOURS_USE_NONE)
 #define AFTER_HOURS_USE_NONE 1
 #endif
+#include "check.h"
+
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 #include <afterhours/src/plugins/e2e_testing/three_d_commands.h>
 
@@ -12,13 +14,6 @@ using namespace afterhours;
 using afterhours::testing::PendingE2ECommand;
 namespace td = afterhours::testing::three_d_commands;
 
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) checks_passed++;
-  else fprintf(stderr, "  FAIL: %s\n", what.c_str());
-}
 static Entity dummy_entity;
 template <typename H>
 static PendingE2ECommand run(const char *name, std::vector<std::string> args) {
@@ -135,8 +130,6 @@ int main() {
   }
 
   td::clear_providers();
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) return 1;
-  printf("All checks passed!\n");
-  return 0;
+
+  return report();
 }

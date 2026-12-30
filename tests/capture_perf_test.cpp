@@ -1,6 +1,8 @@
 // Counted, not timed: allocations and decode runs are deterministic.
 
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <afterhours/src/backends/raylib/font_helper.h>
 #include <afterhours/src/capture.h>
 
@@ -20,17 +22,6 @@ void *operator new(std::size_t n) {
 }
 void operator delete(void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t) noexcept { std::free(p); }
-
-static int checks = 0;
-static int failures = 0;
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
 
 int main() {
   raylib::SetTraceLogLevel(raylib::LOG_WARNING);
@@ -85,8 +76,5 @@ int main() {
   CHECK(font_has_glyph(font, 'A'));
   CHECK(!font_has_glyph(font, 0x2603));
 
-  std::printf("%d/%d checks passed\n", checks - failures, checks);
-  if (failures == 0)
-    std::printf("All checks passed!\n");
-  return failures == 0 ? 0 : 1;
+  return report();
 }

@@ -212,20 +212,8 @@ struct HasTray : BaseComponent {
 
 struct HasChildrenComponent : BaseComponent {
   std::vector<EntityID> children;
-  std::function<void(Entity &)> on_child_add;
 
-  HasChildrenComponent() {}
-
-  void add_child(Entity &child) {
-    children.push_back(child.id);
-    if (on_child_add)
-      on_child_add(child);
-  }
-
-  auto &register_on_child_add(const std::function<void(Entity &)> &cb) {
-    on_child_add = cb;
-    return *this;
-  }
+  void add_child(Entity &child) { children.push_back(child.id); }
 };
 
 struct HasDropdownState : ui::HasCheckboxState {
@@ -344,10 +332,6 @@ struct HasOpacity : BaseComponent {
   float value = 1.0f;
   HasOpacity() = default;
   explicit HasOpacity(float v) : value(v) {}
-};
-
-struct HasButtonAnimState : BaseComponent {
-  bool hovered = false;
 };
 
 struct HasBlur : BaseComponent {
@@ -509,10 +493,6 @@ struct Border {
   // Convenience accessors for uniform border (returns top side values)
   Color uniform_color() const { return top.color; }
   Size uniform_thickness() const { return top.thickness; }
-
-  // Legacy accessors for code that assumes uniform borders
-  Color color_compat() const { return top.color; }
-  Size thickness_compat() const { return top.thickness; }
 };
 
 // Component for entities that have borders

@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/plugins/lighting_zones.h>
 
 #include <cmath>
@@ -5,14 +7,7 @@
 
 using namespace afterhours;
 
-static int run = 0, passed = 0;
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
-static void check(bool c, const char *w) {
-  run++;
-  if (c) passed++;
-  else fprintf(stderr, "  FAIL: %s\n", w);
-}
-
 int main() {
   LightingZoneSet set;
   set.default_lighting = {
@@ -50,6 +45,5 @@ int main() {
             near(out.fog_far, 100.f),
         "outside is default");
 
-  printf("lighting_zones_test: %d/%d passed\n", passed, run);
-  return passed == run ? 0 : 1;
+  return report();
 }

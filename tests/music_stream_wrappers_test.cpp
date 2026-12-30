@@ -1,20 +1,10 @@
 #define AFTER_HOURS_USE_NONE
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <afterhours/src/plugins/audio_helpers.h>
 
 #include <cstdio>
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const char *what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    std::fprintf(stderr, "  FAIL: %s\n", what);
-  }
-}
 
 int main() {
   afterhours::MusicType music{};
@@ -37,6 +27,5 @@ int main() {
   afterhours::SeekMusicStream(music, 2.5f);
   check(true, "SeekMusicStream compiles and returns on none backend");
 
-  std::printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

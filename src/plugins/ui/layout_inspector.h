@@ -5,6 +5,7 @@
 #include "../color.h"
 #include "../input_system.h"
 #include "components.h"
+#include "debug_toggle.h"
 #include "fmt/format.h"
 #include "systems.h"
 #include "ui_core_components.h"
@@ -24,12 +25,7 @@ namespace ui {
 /// - Parent chain
 /// - Children list with overflow status
 template <typename InputAction>
-struct LayoutInspector : SystemWithUIContext<> {
-  InputAction toggle_action;
-  bool enabled = false;
-  float enableCooldown = 0.f;
-  float enableCooldownReset = 0.2f;
-
+struct LayoutInspector : SystemWithUIContext<>, DebugToggle<InputAction> {
   UIContext<InputAction> *context;
   EntityID selected_id = -1;
   bool panel_hovered = false;
@@ -40,29 +36,17 @@ struct LayoutInspector : SystemWithUIContext<> {
   static constexpr float LINE_HEIGHT = 16.f;
   static constexpr float FONT_SIZE = 12.f;
 
-  LayoutInspector(InputAction toggle_kp) : toggle_action(toggle_kp) {
+  LayoutInspector(InputAction toggle_kp)
+      : DebugToggle<InputAction>{toggle_kp} {
     this->include_derived_children = true;
   }
 
   virtual ~LayoutInspector() {}
 
   virtual bool should_run(float dt) override {
-    enableCooldown -= dt;
-
-    if (enableCooldown < 0) {
-      enableCooldown = enableCooldownReset;
-      input::PossibleInputCollector inpc = input::get_input_collector();
-      for (auto &actions_done : inpc.inputs()) {
-        if (static_cast<InputAction>(actions_done.action) == toggle_action) {
-          enabled = !enabled;
-          if (!enabled) {
-            selected_id = -1;
-          }
-          break;
-        }
-      }
-    }
-    return enabled;
+    if (!this->update_toggle(dt))
+      selected_id = -1;
+    return this->enabled;
   }
 
   std::string get_component_name(EntityID id) const {

@@ -1877,59 +1877,6 @@ struct ComponentConfigBuilder : public ComponentConfig {
   ComponentConfig build() const { return *this; }
 };
 
-[[deprecated("Unused — will be removed in a future version")]]
-inline ComponentConfig magazine_style() {
-  ComponentConfig config;
-  config
-      .with_padding(Padding{.top = DefaultSpacing::large(),
-                            .left = DefaultSpacing::large(),
-                            .bottom = DefaultSpacing::large(),
-                            .right = DefaultSpacing::large()})
-      .with_margin(Margin{.top = DefaultSpacing::medium(),
-                          .left = DefaultSpacing::medium(),
-                          .bottom = DefaultSpacing::medium(),
-                          .right = DefaultSpacing::medium()});
-  config.font_size = TypographyScale::base();
-  return config;
-}
-
-[[deprecated("Unused — will be removed in a future version")]]
-inline ComponentConfig card_style() {
-  ComponentConfig config;
-  config
-      .with_padding(Padding{.top = DefaultSpacing::medium(),
-                            .left = DefaultSpacing::medium(),
-                            .bottom = DefaultSpacing::medium(),
-                            .right = DefaultSpacing::medium()})
-      .with_margin(Margin{.top = DefaultSpacing::small(),
-                          .left = DefaultSpacing::small(),
-                          .bottom = DefaultSpacing::small(),
-                          .right = DefaultSpacing::small()});
-  config.font_size = TypographyScale::base();
-  return config;
-}
-
-[[deprecated("Unused — will be removed in a future version")]]
-inline ComponentConfig form_style() {
-  ComponentConfig config;
-  config
-      .with_padding(Padding{.top = DefaultSpacing::small(),
-                            .left = DefaultSpacing::medium(),
-                            .bottom = DefaultSpacing::small(),
-                            .right = DefaultSpacing::medium()})
-      .with_margin(Margin{.top = DefaultSpacing::tiny(),
-                          .left = DefaultSpacing::tiny(),
-                          .bottom = DefaultSpacing::tiny(),
-                          .right = DefaultSpacing::tiny()});
-  config.font_size = TypographyScale::base();
-  return config;
-}
-
-[[deprecated("Unused — will be removed in a future version")]]
-inline ComponentConfig auto_spacing() {
-  return ComponentConfig{}.apply_automatic_defaults();
-}
-
 template <typename T>
 inline std::vector<const T *> extensions_all(const ComponentConfig &config) {
   std::vector<const T *> out;

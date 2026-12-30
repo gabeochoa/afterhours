@@ -59,7 +59,6 @@ private:
   size_t alignment_ = DEFAULT_ALIGNMENT;
   bool owns_memory_ = false;
 
-  size_t peak_usage_ = 0;
   size_t allocation_count_ = 0;
 
 public:
@@ -104,9 +103,6 @@ public:
     void *ptr = memory_ + aligned_offset;
     offset_ = aligned_offset + size;
     allocation_count_++;
-    if (offset_ > peak_usage_) {
-      peak_usage_ = offset_;
-    }
     return ptr;
   }
 
@@ -147,22 +143,15 @@ public:
 
   void reset_stats() {
     reset();
-    peak_usage_ = 0;
   }
 
   [[nodiscard]] size_t used() const { return offset_; }
   [[nodiscard]] size_t capacity() const { return capacity_; }
   [[nodiscard]] size_t remaining() const { return capacity_ - offset_; }
-  [[nodiscard]] size_t peak_usage() const { return peak_usage_; }
   [[nodiscard]] size_t allocation_count() const { return allocation_count_; }
 
   [[nodiscard]] float usage_percent() const {
     return capacity_ > 0 ? static_cast<float>(offset_) / capacity_ * 100.0f
-                         : 0.0f;
-  }
-
-  [[nodiscard]] float peak_usage_percent() const {
-    return capacity_ > 0 ? static_cast<float>(peak_usage_) / capacity_ * 100.0f
                          : 0.0f;
   }
 
@@ -186,7 +175,6 @@ private:
     std::swap(offset_, other.offset_);
     std::swap(alignment_, other.alignment_);
     std::swap(owns_memory_, other.owns_memory_);
-    std::swap(peak_usage_, other.peak_usage_);
     std::swap(allocation_count_, other.allocation_count_);
   }
 };

@@ -11,23 +11,14 @@
 //   clang++ -std=c++20 -isystem <root-with-afterhours-symlink> -isystem vendor \
 //     system_tags_test.cpp -o /tmp/t && /tmp/t
 
+#include "check.h"
+
 #include <afterhours/ah.h>
 
 #include <cstdio>
 #include <vector>
 
 using namespace afterhours;
-
-static int tests_run = 0;
-static int tests_passed = 0;
-static void check(bool cond, const char *expr, const char *file, int line) {
-  tests_run++;
-  if (cond)
-    tests_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (%s:%d)\n", expr, file, line);
-}
-#define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 
 enum class GTag : TagId { Enemy = 1, Boss = 2, Friendly = 3 };
 
@@ -165,8 +156,6 @@ int main() {
     {"no_requirement_visits_all", test_no_requirement_visits_all},
   };
   for (auto &t : tests) { printf("  Running: %s\n", t.n); t.f(); }
-  printf("\n%d/%d checks passed\n", tests_passed, tests_run);
-  if (tests_passed != tests_run) { printf("FAILURES: %d\n", tests_run - tests_passed); return 1; }
-  printf("All checks passed!\n");
-  return 0;
+
+  return report();
 }

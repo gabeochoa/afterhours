@@ -1,4 +1,6 @@
 
+#include "check.h"
+
 #include <afterhours/src/plugins/files.h>
 
 #include <unistd.h>
@@ -9,18 +11,6 @@
 
 namespace fs = std::filesystem;
 using afterhours::files;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static std::string str(const std::optional<fs::path> &p) {
   return p ? p->string() : std::string("<nullopt>");
@@ -107,11 +97,5 @@ int main() {
   fs::remove_all(outside, ec);
   fs::remove_all(root, ec);
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }
