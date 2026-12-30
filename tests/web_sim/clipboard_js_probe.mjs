@@ -6,7 +6,7 @@ if (!root) {
   process.exit(2);
 }
 // Comments first: an apostrophe would look like a JS string.
-const header = readFileSync(`${root}/src/plugins/clipboard.h`, "utf8")
+const header = readFileSync(`${root}/src/plugins/clipboard_emscripten.h`, "utf8")
   .replace(/\/\/.*$/gm, "");
 
 let checks = 0;
@@ -21,7 +21,7 @@ function check(ok, what) {
 
 function jsBody(cppName) {
   const at = header.search(new RegExp(`inline (void|int) ${cppName}\\(`));
-  if (at < 0) throw new Error(`clipboard.h has no ${cppName}`);
+  if (at < 0) throw new Error(`clipboard_emscripten.h has no ${cppName}`);
   const macro = header.slice(at).search(/EM_ASM(_INT)?\(/);
   if (macro < 0) throw new Error(`${cppName} doesn't call EM_ASM`);
   const open = header.indexOf("{", at + macro);
