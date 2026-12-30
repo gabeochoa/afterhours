@@ -92,10 +92,10 @@ struct MyTexture {
   uint64_t budget_id = 0;
 };
 #else
-// Fallback / "none" backend: no GPU, so a texture is just its dimensions.
 struct MyTexture {
   float width = 0;
   float height = 0;
+  uint32_t id = 0;
 };
 #endif
 using TextureType = MyTexture;
