@@ -10,6 +10,8 @@
 #define AFTER_HOURS_USE_NONE 1
 #endif
 
+#include "check.h"
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -21,17 +23,6 @@
 using namespace afterhours;
 using namespace afterhours::testing;
 namespace g = afterhours::graphics;
-
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *what) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::printf("  FAIL: %s\n", what);
-  }
-}
 
 struct Fixture {
   EntityCollection collection;
@@ -125,8 +116,5 @@ int main() {
             parsed[0].parse_error.empty(),
         "the script parser takes all three spellings as written");
 
-  std::printf("%d/%d checks passed\n", checks - failures, checks);
-  if (failures == 0)
-    std::printf("All checks passed!\n");
-  return failures == 0 ? 0 : 1;
+  return report();
 }

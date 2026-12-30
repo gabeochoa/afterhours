@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/plugins/ui.h>
 
 #include <cmath>
@@ -6,18 +8,6 @@
 
 using namespace afterhours;
 using namespace afterhours::ui;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static bool near(float a, float b, float eps = 1e-3f) {
   return std::fabs(a - b) < eps;
@@ -86,11 +76,5 @@ int main() {
           "per-instance rotation survives the batched TextUnits command");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

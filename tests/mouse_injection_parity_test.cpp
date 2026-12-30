@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/input_system.h>
 
@@ -7,20 +9,6 @@ namespace gfx = afterhours::graphics;
 namespace inj = afterhours::testing::input_injector;
 namespace test_input = afterhours::testing::test_input;
 using afterhours::input;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    std::fprintf(stderr, "  FAIL: %s (line %d)\n", expr, line);
-  }
-}
-
-#define CHECK(expr) check((expr), #expr, __LINE__)
 
 static void reset_test_mode() {
   test_input::detail::test_mode = true;
@@ -163,11 +151,5 @@ int main() {
   test_input::detail::test_mode = false;
   test_input::reset_all();
 
-  std::printf("\n%d/%d checks passed.\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    std::printf("SOME TESTS FAILED!\n");
-    return 1;
-  }
-  std::printf("ALL TESTS PASSED.\n");
-  return 0;
+  return report();
 }

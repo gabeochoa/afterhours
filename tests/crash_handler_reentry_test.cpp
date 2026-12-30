@@ -1,4 +1,6 @@
 #define AFTER_HOURS_REPLACE_LOGGING
+#include "check.h"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -21,17 +23,6 @@
 #include <afterhours/src/crash_handler.h>
 
 namespace {
-
-int checks_run = 0;
-int checks_failed = 0;
-
-void check(bool ok, const char *what) {
-  checks_run++;
-  if (!ok) {
-    checks_failed++;
-    std::fprintf(stderr, "  FAIL: %s\n", what);
-  }
-}
 
 void abort_in_sink(const char *, const char *) { std::abort(); }
 
@@ -87,6 +78,5 @@ int main() {
           "and the abort inside the report does not start a second one");
   }
 
-  std::printf("%d/%d checks passed\n", checks_run - checks_failed, checks_run);
-  return checks_failed == 0 ? 0 : 1;
+  return report();
 }

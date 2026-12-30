@@ -3,21 +3,12 @@
 // PNG. This runs on the `none` backend, which records unconditionally, so what
 // is checked here is the gate and the buffer rather than any backend's wiring.
 
+#include "check.h"
+
 #include <cassert>
 #include <cstdio>
 
 #include "../src/capture.h"
-
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *what) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::printf("  FAIL: %s\n", what);
-  }
-}
 
 int main() {
   using namespace afterhours;
@@ -75,7 +66,5 @@ int main() {
   capture::disable();
   capture::clear();
 
-  std::printf("%d/%d checks passed\n", checks - failures, checks);
-  if (failures == 0) std::printf("All checks passed!\n");
-  return failures == 0 ? 0 : 1;
+  return report();
 }

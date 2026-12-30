@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/core/event_queue.h>
 
 #include <cstdio>
@@ -5,14 +7,6 @@
 #include <vector>
 
 using namespace afterhours;
-
-static int tests_run = 0, tests_passed = 0;
-static void check(bool c, const char *e, const char *f, int l) {
-  tests_run++;
-  if (c) tests_passed++;
-  else fprintf(stderr, "  FAIL: %s (%s:%d)\n", e, f, l);
-}
-#define CHECK(e) check((e), #e, __FILE__, __LINE__)
 
 enum class Phase { Death = 0, Effects = 1, Completion = 2 };
 
@@ -77,6 +71,5 @@ int main() {
     CHECK(q.empty());
   }
 
-  printf("event_phases: %d/%d passed\n", tests_passed, tests_run);
-  return tests_passed == tests_run ? 0 : 1;
+  return report();
 }

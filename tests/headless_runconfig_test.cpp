@@ -4,6 +4,8 @@
 
 #define AFTER_HOURS_USE_RAYLIB
 
+#include "check.h"
+
 #include <afterhours/src/graphics_common.h>
 #include <afterhours/src/plugins/e2e_testing/harness.h>
 
@@ -14,18 +16,6 @@
 using afterhours::graphics::DisplayMode;
 using afterhours::graphics::RunConfig;
 using afterhours::testing::E2EArgs;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 int main() {
   printf("=== headless RunConfig wiring ===\n\n");
@@ -66,11 +56,5 @@ int main() {
           "and it now reaches a display mode");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

@@ -1,6 +1,8 @@
 
 #define AFTERHOURS_STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_IMPLEMENTATION
+#include "check.h"
+
 #include <stb/stb_image.h>
 #include <afterhours/src/capture_async.h>
 
@@ -10,16 +12,6 @@
 #include <fstream>
 #include <iterator>
 #include <random>
-
-static int checks = 0;
-static int failures = 0;
-static void check(bool cond, const char *what) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::printf("  FAIL: %s\n", what);
-  }
-}
 
 using namespace afterhours;
 
@@ -115,7 +107,6 @@ int main() {
 
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
-  std::printf("%d/%d checks passed\n", checks - failures, checks);
-  if (failures == 0) std::printf("All checks passed!\n");
-  return failures == 0 ? 0 : 1;
+
+  return report();
 }

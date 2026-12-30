@@ -1,19 +1,10 @@
+#include "check.h"
+
 #include <afterhours/ah.h>
 
 #include <cstdio>
 
 using namespace afterhours;
-
-static int tests_run = 0;
-static int tests_passed = 0;
-static void check(bool cond, const char *expr, int line) {
-  tests_run++;
-  if (cond)
-    tests_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
 
 static int ticks = 0;
 static float last_dt = 0.f;
@@ -60,6 +51,5 @@ int main() {
     CHECK(ticks == 1);
   }
 
-  printf("%d/%d checks passed\n", tests_passed, tests_run);
-  return tests_passed == tests_run ? 0 : 1;
+  return report();
 }

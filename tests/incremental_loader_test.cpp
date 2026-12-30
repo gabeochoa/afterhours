@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/incremental_loader.h>
 
 #include <cmath>
@@ -6,14 +8,6 @@
 #include <vector>
 
 using afterhours::IncrementalLoader;
-
-static int checks_run = 0, checks_passed = 0;
-static void check(bool c, const char *e, int l) {
-  checks_run++;
-  if (c) checks_passed++;
-  else fprintf(stderr, "  FAIL: %s (line %d)\n", e, l);
-}
-#define CHECK(x) check((x), #x, __LINE__)
 
 static IncrementalLoader loader_with(int n, std::vector<int> &order) {
   IncrementalLoader l;
@@ -58,6 +52,6 @@ int main() {
     CHECK(l.progress() == 1.f);
     l.clear(); CHECK(!l.cancelled()); CHECK(l.total() == 0);
   }
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+
+  return report();
 }
