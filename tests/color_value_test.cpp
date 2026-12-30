@@ -73,6 +73,22 @@ int main() {
   check(near_color(from_hsv(HSV{-120.f, 1.f, 1.f}, 255), Color{0, 0, 255, 255}, 0),
         "negative hue wraps");
 
+  check(near_color(increase(Color{255, 250, 10, 128}, 10),
+                   Color{255, 255, 20, 128}, 0),
+        "increase clamps at white instead of wrapping");
+  check(near_color(increase(Color{0, 5, 10, 128}, -10),
+                   Color{0, 0, 0, 128}, 0),
+        "increase clamps at black");
+  check(near_color(darken(Color{255, 128, 0, 128}, 2.f),
+                   Color{255, 255, 0, 128}, 0),
+        "darken clamps an out-of-range factor");
+  check(near_color(darken(Color{255, 128, 0, 128}, -1.f),
+                   Color{0, 0, 0, 128}, 0),
+        "darken clamps a negative factor");
+  check(near_color(lighten(Color{0, 128, 255, 128}, -1.f),
+                   Color{0, 1, 255, 128}, 0),
+        "lighten clamps a negative amount");
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

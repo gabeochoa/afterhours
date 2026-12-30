@@ -46,6 +46,26 @@ int main() {
   check_approx(colors::luminance(white), 1.f, "white luminance is 1");
   check_approx(colors::luminance(black), 0.f, "black luminance is 0");
 
+  // Mid grey is the trap: white on #808080 only reaches about 3.95:1, while
+  // black reaches about 5.32:1, so ensure_contrast has to go dark here even
+  // though the background luminance is well under a half.
+  const Color mid_gray{128, 128, 128, 255};
+  check(colors::contrast_ratio(colors::ensure_contrast(mid_gray, mid_gray),
+                               mid_gray) >= 4.5f,
+        "ensure_contrast reaches AA on mid grey");
+  check(colors::contrast_ratio(colors::ensure_contrast(white, mid_gray),
+                               mid_gray) >= 4.5f,
+        "ensure_contrast crosses mid grey when only dark works");
+  check(colors::contrast_ratio(
+            colors::ensure_contrast(black, Color{30, 30, 30, 255}),
+            Color{30, 30, 30, 255}) >= 4.5f,
+        "ensure_contrast still lightens on a dark background");
+  // A 3:1 border target (control_border's) is reachable toward white on
+  // the same grey, so the direction callers tuned around doesn't flip.
+  const Color border = colors::ensure_contrast(mid_gray, mid_gray, 3.f);
+  check(colors::contrast_ratio(border, mid_gray) >= 3.f && border.r > 128,
+        "ensure_contrast keeps lightening when lightening reaches 3:1");
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   return failures != 0;
 }

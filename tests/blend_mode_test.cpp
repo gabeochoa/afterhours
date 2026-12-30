@@ -167,4 +167,31 @@ TEST(multiply_preserving_alpha_keeps_destination_alpha) {
   CHECK(sep.dst_alpha == blend::Factor::One);
 }
 
+TEST(raylib_int_blend_keeps_gl_equations_and_colour_modes) {
+  // rlSetBlendFactors takes OpenGL constants: RL_FUNC_SUBTRACT is 0x800A,
+  // not the small integer the Equation enum happens to use.
+  set_blend_factors(0x0302, 0x0303, 0x800A);
+  CHECK(blend::current_separate().rgb_eq == blend::Equation::Subtract);
+  CHECK(blend::current_separate().alpha_eq == blend::Equation::Subtract);
+  set_blend_factors_separate(0x0302, 0x0303, 0x0001, 0x0303, 0x8007, 0x8008);
+  CHECK(blend::current_separate().rgb_eq == blend::Equation::Min);
+  CHECK(blend::current_separate().alpha_eq == blend::Equation::Max);
+
+  // RL_BLEND_SUBTRACT_COLORS (4) and RL_BLEND_ADD_COLORS (3) are One/One
+  // with a subtract or add equation; neither is plain alpha blending.
+  set_blend_mode(4);
+  CHECK(blend::current() == blend::Mode::CustomSeparate);
+  CHECK(blend::current_separate().src_rgb == blend::Factor::One);
+  CHECK(blend::current_separate().dst_rgb == blend::Factor::One);
+  CHECK(blend::current_separate().src_alpha == blend::Factor::One);
+  CHECK(blend::current_separate().dst_alpha == blend::Factor::One);
+  CHECK(blend::current_separate().alpha_eq == blend::Equation::Subtract);
+  CHECK(blend::current_separate().rgb_eq == blend::Equation::Subtract);
+  set_blend_mode(3);
+  CHECK(blend::current() == blend::Mode::CustomSeparate);
+  CHECK(blend::current_separate().rgb_eq == blend::Equation::Add);
+  set_blend_mode(blend::Mode::Alpha);
+  blend::reset_transition_count();
+}
+
 int main() { return ui_test::run_registered_tests("blend mode"); }

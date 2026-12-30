@@ -138,4 +138,17 @@ TEST(wrap_memo_entries_die_with_the_measure_generation) {
   CHECK(wm::lookup(key) == nullptr);
 }
 
+TEST(replacing_the_measure_function_drops_its_answers) {
+  TextMeasureCache cache([](std::string_view text, std::string_view, float,
+                            float) {
+    return Vector2Type{static_cast<float>(text.size()) * 10.f, 20.f};
+  });
+  CHECK_APPROX(cache.measure("probe", "face", 20.f).x, 50.f);
+  cache.set_measure_function(
+      [](std::string_view text, std::string_view, float, float) {
+        return Vector2Type{static_cast<float>(text.size()) * 4.f, 20.f};
+      });
+  CHECK_APPROX(cache.measure("probe", "face", 20.f).x, 20.f);
+}
+
 int main() { return ui_test::run_registered_tests("text memo"); }

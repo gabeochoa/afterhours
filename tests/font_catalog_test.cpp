@@ -75,6 +75,32 @@ int main() {
   CHECK(fc::faces_in_bytes(junk, sizeof(junk)).empty());
   CHECK(fc::faces_in_bytes(nullptr, 0).empty());
 
+  // A collection that claims two faces but carries only one offset (and a
+  // byte short of the second) is truncated: reading its offset table would
+  // run past the buffer, so the whole collection is refused.
+  {
+    unsigned char ttc[19] = {'t', 't', 'c', 'f', 0, 1, 0, 0, 0, 0,
+                             0,   2,   0,   0,   0, 12, 0, 0, 0};
+    CHECK(fc::faces_in_bytes(ttc, sizeof(ttc)).empty());
+  }
+
+  // Format 12: A..C starting at glyph 0 means A is .notdef while B and C map
+  // to glyphs 1 and 2, so only B..C are covered.
+  {
+    namespace fcov = afterhours::font_coverage;
+    unsigned char cmap[28] = {};
+    cmap[1] = 12;  // format
+    cmap[15] = 1;  // one group
+    cmap[19] = 65; // first codepoint
+    cmap[23] = 67; // last codepoint, starting glyph stays 0
+    fcov::Ranges ranges;
+    CHECK(fcov::parse_subtable(cmap, sizeof(cmap), 0, ranges));
+    CHECK(ranges.size() == 1 && ranges[0].first == 66 &&
+          ranges[0].second == 67);
+    CHECK(!fcov::covers(ranges, 65) && fcov::covers(ranges, 66) &&
+          fcov::covers(ranges, 67));
+  }
+
   if (failures) {
     std::fprintf(stderr, "%d failure(s)\n", failures);
     return 1;

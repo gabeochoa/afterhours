@@ -731,4 +731,34 @@ TEST(down_arrow_stays_in_a_focused_text_input) {
   CHECK(h.context().has_focus(field->id));
 }
 
+// Ctrl+V with nothing on the clipboard isn't an edit. The shared paste
+// paths check first; the widget must not delete the selection to find out.
+TEST(pasting_an_empty_clipboard_keeps_the_selection) {
+  clipboard::MemoryProvider memory;
+  clipboard::ScopedProvider scope(memory);
+  clipboard::set_text("");
+  ImmTestHarness h;
+  std::string text = "alpha beta";
+  Entity *outer = nullptr;
+  auto emit = [&] {
+    outer = &imm::text_input(h.context(), mk(h.root(), 0), text,
+                             ComponentConfig{}.with_size(
+                                 ComponentSize{pixels(220), pixels(40)}))
+                 .ent();
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  if (Entity *field = find_field_entity()) h.context().focus_id = field->id;
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(outer != nullptr && outer->has<text_input::HasTextInputState>());
+  if (!outer || !outer->has<text_input::HasTextInputState>()) return;
+  auto &s = outer->get<text_input::HasTextInputState>();
+  s.selection_anchor = 6;
+  s.cursor_position = 10;
+  h.context().last_action = ui_test::TestInputAction::TextPaste;
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(text == "alpha beta");
+  CHECK(s.has_selection());
+  CHECK(s.selection_start() == 6 && s.selection_end() == 10);
+}
+
 int main() { return ui_test::run_registered_tests("text_input"); }
