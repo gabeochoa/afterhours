@@ -581,7 +581,8 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
     // Input must tick before the UI reads the collector this frame.
     input::register_update_systems(systems);
     setup_with_resolution<InputAction>(
-        systems, window_manager::Resolution{cfg.width, cfg.height},
+        systems,
+        window_manager::Resolution{cfg.canvas_width(), cfg.canvas_height()},
         std::forward<UserSystems>(user_systems)...);
     register_render_systems<InputAction>(systems);
 

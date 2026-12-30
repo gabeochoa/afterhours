@@ -9,6 +9,7 @@
 // Render textures are stored bottom-up, so the source rect carries the
 // negative height flip that present already needs. On backends with no
 // render texture (none/psx) presenting is a no-op.
+// Letterbox is unshaded: a render-texture screenshot wouldn't carry a shader.
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"

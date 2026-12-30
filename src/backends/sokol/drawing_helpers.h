@@ -1516,6 +1516,8 @@ inline void finish_active_pass() {
   sg_end_pass();
   graphics::metal_detail::g_pass_active = false;
   graphics::metal_detail::g_active_rt_color_view_id = 0;
+  graphics::metal_detail::g_active_rt_logical_w = 0;
+  graphics::metal_detail::g_active_rt_logical_h = 0;
   if (offscreen) {
     sg_commit();
     graphics::metal_detail::g_frame_dirty = false;
@@ -1588,6 +1590,8 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
             static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
   sgl_matrix_mode_modelview();
 
+  graphics::metal_detail::g_active_rt_logical_w = rt.width / s;
+  graphics::metal_detail::g_active_rt_logical_h = rt.height / s;
   graphics::metal_detail::g_in_texture_mode = true;
   return true;
 }

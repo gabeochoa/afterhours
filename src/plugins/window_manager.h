@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -66,8 +65,37 @@ struct window_manager : developer::Plugin {
   // Assign before the first frame to pick a different size.
   inline static Resolution headless_resolution{1280, 720};
 
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // Only the loop knows the canvas size; the window would give a 16:9 fit.
+  static std::optional<Resolution> presented_canvas() {
+    const auto state = graphics::runner_state();
+    if (!state.active || !state.letterboxed() || state.logical_width <= 0 ||
+        state.logical_height <= 0)
+      return std::nullopt;
+    return Resolution{state.logical_width, state.logical_height};
+  }
+  static bool queue_presented_resize(int width, int height) {
+    return presented_canvas().has_value() &&
+           graphics::request_run_resize(width, height);
+  }
+  // The loop's window, for a headless run no OS window can be measured from.
+  static std::optional<Resolution> presented_window() {
+    const auto state = graphics::runner_state();
+    if (!state.active || !state.letterboxed() || state.window_width <= 0 ||
+        state.window_height <= 0)
+      return std::nullopt;
+    return Resolution{state.window_width, state.window_height};
+  }
+#else
+  static std::optional<Resolution> presented_canvas() { return std::nullopt; }
+  static bool queue_presented_resize(int, int) { return false; }
+  static std::optional<Resolution> presented_window() { return std::nullopt; }
+#endif
+
 #ifdef AFTER_HOURS_USE_RAYLIB
   static Resolution fetch_current_resolution() {
+    if (const auto canvas = presented_canvas())
+      return *canvas;
     const auto scale = raylib::GetWindowScaleDPI();
     const float rw =
         static_cast<float>(raylib::GetRenderWidth()) / std::max(1.0f, scale.x);
@@ -106,6 +134,10 @@ struct window_manager : developer::Plugin {
     // Raw client size in LOGICAL (setting) units -- unlike
     // fetch_current_resolution this is not fitted to 16:9, so edge drags to
     // odd sizes round-trip instead of snapping back.
+    if (graphics::is_headless()) {
+      if (const auto window = presented_window())
+        return *window;
+    }
     const int raw_w = raylib::GetScreenWidth();
     const int raw_h = raylib::GetScreenHeight();
     if (raw_w <= 0 || raw_h <= 0) return headless_resolution;
@@ -151,21 +183,28 @@ struct window_manager : developer::Plugin {
     // scaled Windows display, so scale up there (1:1 at 100%); without this
     // the window lands at 1/scale size. Outside Windows raylib takes
     // logical units itself (points on macOS) -- scaling there produced a
-    // window double the requested size on a Retina display.
-    window_size_requested = true;
+    // window double the requested size on a Retina display. The loop hands
+    // what it is given straight to raylib, so convert before queueing too.
+    int w = width;
+    int h = height;
 #if defined(_WIN32)
-    const auto scale = raylib::GetWindowScaleDPI();
-    raylib::SetWindowSize(
-        static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
-        static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
-#else
-    raylib::SetWindowSize(width, height);
+    if (!graphics::is_headless()) {
+      const auto scale = raylib::GetWindowScaleDPI();
+      w = static_cast<int>(std::round(width * std::max(1.0f, scale.x)));
+      h = static_cast<int>(std::round(height * std::max(1.0f, scale.y)));
+    }
 #endif
+    window_size_requested = true;
+    if (queue_presented_resize(w, h))
+      return;
+    raylib::SetWindowSize(w, h);
   }
 #elif defined(AFTER_HOURS_SOKOL)
   // Sokol backend — uses sapp_width()/sapp_height() for current
   // resolution. Windowed resizing is Cocoa-only (see set_window_size).
   static Resolution fetch_current_resolution() {
+    if (const auto canvas = presented_canvas())
+      return *canvas;
     // Return logical (CSS) pixel dimensions so the UI works consistently
     // regardless of DPI scale. The metal_detail accessors return the headless
     // offscreen size (dpi=1) when there is no window.
@@ -187,6 +226,10 @@ struct window_manager : developer::Plugin {
 
   static Resolution fetch_raw_window_size() {
     // Raw window size in logical units (no 16:9 fit); see above.
+    if (graphics::is_headless()) {
+      if (const auto window = presented_window())
+        return *window;
+    }
     const float dpi = std::max(0.01f, graphics::metal_detail::dpi_scale());
     const int w = graphics::metal_detail::screen_w();
     const int h = graphics::metal_detail::screen_h();
@@ -206,6 +249,8 @@ struct window_manager : developer::Plugin {
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
   // resizes the offscreen render target (MetalPlatformAPI::set_window_size).
   static void set_window_size(const int width, const int height) {
+    if (queue_presented_resize(width, height))
+      return;
     if (graphics::is_headless()) {
       graphics::set_window_size(width, height);
       return;
@@ -271,14 +316,20 @@ struct window_manager : developer::Plugin {
     Viewport vp;
     vp.dest = RectangleType{0.f, 0.f, static_cast<float>(window_w),
                             static_cast<float>(window_h)};
+    if (window_w <= 0 || window_h <= 0)
+      return vp;
+    // The blitting loop wins over a possibly stale singleton.
+    const auto canvas = presented_canvas();
     const auto *pcr =
-        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
-    if (pcr == nullptr || window_w <= 0 || window_h <= 0)
+        canvas ? nullptr
+               : EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
+    if (!canvas && pcr == nullptr)
       return vp;
 
-    const Resolution effective = pcr->should_refetch
-                                     ? fetch_current_resolution()
-                                     : pcr->current_resolution;
+    const Resolution effective = canvas ? *canvas
+                                        : pcr->should_refetch
+                                              ? fetch_current_resolution()
+                                              : pcr->current_resolution;
     const float content_w = static_cast<float>(effective.width);
     const float content_h = static_cast<float>(effective.height);
     if (content_w <= 0.f || content_h <= 0.f)
@@ -387,9 +438,12 @@ struct window_manager : developer::Plugin {
   struct CollectCurrentResolution : System<ProvidesCurrentResolution> {
     virtual void for_each_with(Entity &, ProvidesCurrentResolution &pCR,
                                const float) override {
-      if (pCR.should_refetch) {
+      // Layout reads this singleton, so in a letterboxed run it is the
+      // canvas even when a resize or a settings pick named the window.
+      if (const auto canvas = presented_canvas())
+        pCR.current_resolution = *canvas;
+      else if (pCR.should_refetch)
         pCR.current_resolution = fetch_current_resolution();
-      }
     }
   };
 
@@ -419,9 +473,12 @@ struct window_manager : developer::Plugin {
                                .gen_first_enforce();
       const ProvidesCurrentResolution &pcr =
           entity.get<ProvidesCurrentResolution>();
+      // A settings list is window sizes; the singleton is the canvas.
+      const Resolution current =
+          presented_canvas() ? fetch_raw_window_size() : pcr.current_resolution;
 
       for (size_t i = 0; i < available_resolutions.size(); i++) {
-        if (pcr.current_resolution == available_resolutions[i]) {
+        if (current == available_resolutions[i]) {
           return i;
         }
       }
@@ -431,9 +488,9 @@ struct window_manager : developer::Plugin {
       int min_diff = std::numeric_limits<int>::max();
 
       for (size_t i = 0; i < available_resolutions.size(); i++) {
-        const int diff = std::abs(pcr.current_resolution.width -
+        const int diff = std::abs(current.width -
                                   available_resolutions[i].width) +
-                         std::abs(pcr.current_resolution.height -
+                         std::abs(current.height -
                                   available_resolutions[i].height);
         if (diff < min_diff) {
           min_diff = diff;
@@ -445,7 +502,7 @@ struct window_manager : developer::Plugin {
           std::chrono::minutes(1), VENDOR_LOG_WARN,
           "Could not find the current resolution {} as an available "
           "resolution, using closest match {}",
-          static_cast<std::string>(pcr.current_resolution).c_str(),
+          static_cast<std::string>(current).c_str(),
           static_cast<std::string>(available_resolutions[closest_index])
               .c_str());
 
@@ -467,10 +524,13 @@ struct window_manager : developer::Plugin {
                  index, available_resolutions.size());
         index = current_index();
       }
-      pcr.current_resolution = available_resolutions[index];
-      set_window_size(pcr.current_resolution.width,
-                      pcr.current_resolution.height);
-      return pcr.current_resolution;
+      const Resolution chosen = available_resolutions[index];
+      set_window_size(chosen.width, chosen.height);
+      if (const auto canvas = presented_canvas())
+        pcr.current_resolution = *canvas;
+      else
+        pcr.current_resolution = chosen;
+      return chosen;
     }
   };
 
