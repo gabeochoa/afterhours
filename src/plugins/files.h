@@ -27,11 +27,6 @@
 
 #include <fcntl.h>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#include "ui/text_units.h"
-#endif
-
 #ifdef _WIN32
 #include <io.h>
 #include <process.h>
@@ -132,172 +127,47 @@ inline bool process_alive(long pid) {
 }
 #endif
 
+inline fs::path absolute_normal(const fs::path &path, std::error_code &ec) {
+  const fs::path absolute = fs::absolute(path, ec);
+  return ec ? path : absolute.lexically_normal();
+}
+
+inline std::optional<std::string> read_filesystem(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return std::nullopt;
+  std::string bytes((std::istreambuf_iterator<char>(in)),
+                    std::istreambuf_iterator<char>());
+  if (in.bad())
+    return std::nullopt;
+  return bytes;
+}
+
+inline bool filesystem_exists(const fs::path &path) {
+  std::error_code ec;
+  return fs::is_regular_file(path, ec);
+}
+
+// File groups suppress per-file persistence: the journal is the unit.
+inline thread_local int storage_suppressed = 0;
+struct StorageSuppression {
+  StorageSuppression() { ++storage_suppressed; }
+  ~StorageSuppression() { --storage_suppressed; }
+  StorageSuppression(const StorageSuppression &) = delete;
+  StorageSuppression &operator=(const StorageSuppression &) = delete;
+};
+} // namespace files_plugin_internal
+} // namespace afterhours
+
+// One storage API -- storage_commit / storage_read / storage_exists /
+// storage_sync_dir -- so no caller below knows the platform.
 #ifdef __EMSCRIPTEN__
-// Emscripten FS is memory; writes mirror to localStorage under the whole path.
-// Invalid UTF-8 or NUL is base64.
-// ~5 MB and synchronous; a refused write returns false.
-#if defined(AFTERHOURS_WEB_SIM)
-int web_local_storage_set(const char *key, const char *value);
-int web_local_storage_get(const char *key, char *out, int capacity);
+#include "files_emscripten.h"
 #else
-// 1 stored, 0 refused.
-inline int web_local_storage_set(const char *key, const char *value) {
-  return EM_ASM_INT(
-      {
-        try {
-          localStorage.setItem(UTF8ToString($0), UTF8ToString($1));
-          return 1;
-        } catch (e) {
-          return 0;
-        }
-      },
-      key, value);
-}
-// UTF-8 byte length, or -1 absent; no buffer sizes it exactly.
-inline int web_local_storage_get(const char *key, char *out, int capacity) {
-  return EM_ASM_INT(
-      {
-        var stored;
-        try {
-          stored = localStorage.getItem(UTF8ToString($0));
-        } catch (e) {
-          return -1;
-        }
-        if (stored === null)
-          return -1;
-        var bytes = new TextEncoder().encode(stored);
-        if ($1 && $2 > 0)
-          HEAPU8.set(bytes.subarray(0, Math.min(bytes.length, $2)), $1);
-        return bytes.length;
-      },
-      key, out, capacity);
-}
+#include "files_native.h"
 #endif
 
-inline std::string web_storage_key(const fs::path &path) {
-  std::error_code ec;
-  const fs::path absolute = fs::absolute(path, ec);
-  return "afterhours:" +
-         (ec ? path : absolute.lexically_normal()).generic_string();
-}
-
-inline bool web_storage_is_text(std::string_view bytes) {
-  return bytes.find('\0') == std::string_view::npos && ui::is_valid_utf8(bytes);
-}
-
-inline constexpr char WEB_STORAGE_BASE64[] =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-inline std::string web_storage_encode(std::string_view bytes) {
-  if (web_storage_is_text(bytes))
-    return "afterhours/v1/text:" + std::string(bytes);
-  std::string out = "afterhours/v1/base64:";
-  out.reserve(out.size() + (bytes.size() + 2) / 3 * 4);
-  for (std::size_t i = 0; i < bytes.size(); i += 3) {
-    const std::size_t left = std::min<std::size_t>(3, bytes.size() - i);
-    std::uint32_t group = 0;
-    for (std::size_t j = 0; j < 3; j++)
-      group = (group << 8) |
-              (j < left ? static_cast<unsigned char>(bytes[i + j]) : 0u);
-    for (int j = 0; j < 4; j++)
-      out.push_back(j <= static_cast<int>(left)
-                        ? WEB_STORAGE_BASE64[(group >> (18 - 6 * j)) & 0x3F]
-                        : '=');
-  }
-  return out;
-}
-
-inline std::optional<std::string> web_storage_decode(std::string_view stored) {
-  constexpr std::string_view text_prefix = "afterhours/v1/text:";
-  constexpr std::string_view base64_prefix = "afterhours/v1/base64:";
-  if (stored.starts_with(text_prefix))
-    return std::string(stored.substr(text_prefix.size()));
-  if (!stored.starts_with(base64_prefix))
-    return std::nullopt;
-  const std::string_view encoded = stored.substr(base64_prefix.size());
-  if (encoded.size() % 4 != 0)
-    return std::nullopt;
-  std::string out;
-  out.reserve(encoded.size() / 4 * 3);
-  for (std::size_t i = 0; i < encoded.size(); i += 4) {
-    std::uint32_t group = 0;
-    int padding = 0;
-    for (std::size_t j = 0; j < 4; j++) {
-      const char c = encoded[i + j];
-      if (c == '=') {
-        if (++padding > 2 || j < 2)
-          return std::nullopt;
-        group <<= 6;
-        continue;
-      }
-      if (padding)
-        return std::nullopt;
-      const char *found = std::strchr(WEB_STORAGE_BASE64, c);
-      if (!found)
-        return std::nullopt;
-      group = (group << 6) |
-              static_cast<std::uint32_t>(found - WEB_STORAGE_BASE64);
-    }
-    if (padding && i + 4 != encoded.size())
-      return std::nullopt;
-    for (int j = 0; j < 3 - padding; j++)
-      out.push_back(static_cast<char>((group >> (16 - 8 * j)) & 0xFF));
-  }
-  return out;
-}
-
-inline thread_local int web_storage_suppressed = 0;
-struct WebStorageSuppression {
-  WebStorageSuppression() { ++web_storage_suppressed; }
-  ~WebStorageSuppression() { --web_storage_suppressed; }
-  WebStorageSuppression(const WebStorageSuppression &) = delete;
-  WebStorageSuppression &operator=(const WebStorageSuppression &) = delete;
-};
-
-inline bool web_storage_write(const fs::path &path, std::string_view content) {
-  if (web_storage_suppressed > 0)
-    return true;
-  const std::string key = web_storage_key(path);
-  const std::string value = web_storage_encode(content);
-  if (web_local_storage_set(key.c_str(), value.c_str()) == 1)
-    return true;
-  log_warn("write_string_atomic: localStorage refused {} ({} bytes). The "
-           "file exists for this session only, so the save didn't count",
-           path.string(), content.size());
-  return false;
-}
-
-inline std::optional<std::string> web_storage_read(const fs::path &path) {
-  if (web_storage_suppressed > 0)
-    return std::nullopt;
-  const std::string key = web_storage_key(path);
-  // Another tab can rewrite the key between sizing and copying.
-  for (int attempt = 0; attempt < 3; attempt++) {
-    const int length = web_local_storage_get(key.c_str(), nullptr, 0);
-    if (length < 0)
-      return std::nullopt;
-    std::string stored(static_cast<std::size_t>(length), '\0');
-    const int copied = web_local_storage_get(key.c_str(), stored.data(),
-                                             length);
-    if (copied < 0)
-      return std::nullopt;
-    if (copied > length)
-      continue;
-    stored.resize(static_cast<std::size_t>(copied));
-    std::optional<std::string> decoded = web_storage_decode(stored);
-    if (!decoded)
-      log_warn("read_bytes: the localStorage value for {} isn't one this "
-               "library wrote, so it wasn't trusted",
-               path.string());
-    return decoded;
-  }
-  log_warn("read_bytes: {} kept changing in localStorage while it was "
-           "being read",
-           path.string());
-  return std::nullopt;
-}
-#endif // __EMSCRIPTEN__
-}
+namespace afterhours {
 
 struct files : developer::Plugin {
   struct ProvidesResourcePaths : BaseComponent {
@@ -531,15 +401,11 @@ struct files : developer::Plugin {
 
     const fs::path dir =
         path.parent_path().empty() ? fs::path(".") : path.parent_path();
-    if (std::string why = sys::sync_dir(dir); !why.empty())
+    if (std::string why = sys::storage_sync_dir(dir); !why.empty())
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
-#ifdef __EMSCRIPTEN__
-    // Last, so localStorage never holds what the filesystem refused.
-    if (!sys::web_storage_write(path, content))
-      return false;
-#endif
-    return true;
+    // Last, so storage never holds what the filesystem refused.
+    return sys::storage_commit(path, content);
   }
 
   // Virtual-file seam: registered callbacks serve bytes/text for paths
@@ -569,12 +435,7 @@ struct files : developer::Plugin {
       return true;
     if (auto &cb = load_text_callback(); cb && cb(path))
       return true;
-#ifdef __EMSCRIPTEN__
-    if (files_plugin_internal::web_storage_read(path))
-      return true;
-#endif
-    std::error_code ec;
-    return fs::is_regular_file(path, ec);
+    return files_plugin_internal::storage_exists(path);
   }
 
   static bool directory_exists(const fs::path &path) {
@@ -588,19 +449,9 @@ struct files : developer::Plugin {
       if (auto served = cb(path))
         return served;
     }
-#ifdef __EMSCRIPTEN__
-    // Mirror first: preloads were never written through it and fall through.
-    if (auto stored = files_plugin_internal::web_storage_read(path))
+    if (auto stored = files_plugin_internal::storage_read(path))
       return std::vector<std::uint8_t>(stored->begin(), stored->end());
-#endif
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-      return std::nullopt;
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
-    if (in.bad())
-      return std::nullopt;
-    return bytes;
+    return std::nullopt;
   }
 
   // Whole file, or nullopt if missing/unreadable.
@@ -704,9 +555,7 @@ struct files : developer::Plugin {
   static bool write_file_group(const fs::path &journal_path,
                                const std::vector<FileGroupWrite> &writes) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
-#ifdef __EMSCRIPTEN__
-    const files_plugin_internal::WebStorageSuppression no_mirror;
-#endif
+    const files_plugin_internal::StorageSuppression unpersisted;
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("write_file_group: {} is not a usable journal path",
@@ -767,7 +616,7 @@ struct files : developer::Plugin {
     // journal's rename is durable, or a power loss could keep the members
     // and lose the record that explains them.
     if (const std::string why =
-            file_group_sync_dir(file_group_parent(*journal));
+            files_plugin_internal::storage_sync_dir(file_group_parent(*journal));
         !why.empty()) {
       log_warn("write_file_group: journal at {} isn't durable ({}), so no "
                "member was touched",
@@ -780,9 +629,7 @@ struct files : developer::Plugin {
 
   static FileGroupRecovery recover_file_group(const fs::path &journal_path) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
-#ifdef __EMSCRIPTEN__
-    const files_plugin_internal::WebStorageSuppression no_mirror;
-#endif
+    const files_plugin_internal::StorageSuppression unpersisted;
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("recover_file_group: {} is not a usable journal path",
@@ -819,7 +666,8 @@ private:
     if (path.empty())
       return std::nullopt;
     std::error_code ec;
-    const fs::path normal = fs::absolute(path, ec).lexically_normal();
+    const fs::path normal =
+        files_plugin_internal::absolute_normal(path, ec);
     if (ec || !normal.has_filename())
       return std::nullopt;
     return normal;
@@ -851,17 +699,6 @@ private:
     return parent.empty() ? fs::path(".") : parent;
   }
 
-  static std::string file_group_sync_dir(const fs::path &dir) {
-#ifdef __EMSCRIPTEN__
-    // The save directories live in memory and this code doesn't own any
-    // persistent mount's sync, so fsync here would prove nothing.
-    (void)dir;
-    return {};
-#else
-    return files_plugin_internal::sync_dir(dir);
-#endif
-  }
-
   // A directory created for a first save needs its own entry synced, not
   // just its contents. Otherwise a power loss can drop the whole directory
   // after the journal that explained it has already been retired.
@@ -888,7 +725,7 @@ private:
              (ec ? ": " + ec.message() : "");
     for (const auto &created : missing)
       if (const std::string why =
-              file_group_sync_dir(file_group_parent(created));
+              files_plugin_internal::storage_sync_dir(file_group_parent(created));
           !why.empty())
         return "cannot sync " + file_group_parent(created).string() + ": " +
                why;
@@ -1066,7 +903,9 @@ private:
         dirs.push_back(dir);
     }
     for (const auto &dir : dirs) {
-      if (const std::string why = file_group_sync_dir(dir); !why.empty()) {
+      if (const std::string why =
+              files_plugin_internal::storage_sync_dir(dir);
+          !why.empty()) {
         log_warn("file group: {} isn't durable ({}), so the journal at {} "
                  "stays for recovery",
                  dir.string(), why, journal.string());
@@ -1085,7 +924,8 @@ private:
     file_group_notify(FileGroupStage::JournalRemoved);
     // Not a failure: the members are durable, and a journal a power loss
     // brings back replays those same contents.
-    if (const std::string why = file_group_sync_dir(file_group_parent(journal));
+    if (const std::string why = files_plugin_internal::storage_sync_dir(
+            file_group_parent(journal));
         !why.empty())
       log_warn("file group: retired {} but couldn't sync its directory: {}",
                journal.string(), why);
@@ -1139,7 +979,7 @@ private:
       return decoded.error;
     }
     if (const std::string why =
-            file_group_sync_dir(file_group_parent(journal));
+            files_plugin_internal::storage_sync_dir(file_group_parent(journal));
         !why.empty()) {
       log_warn("recover_file_group: {} isn't durable ({}), so no member was "
                "touched",

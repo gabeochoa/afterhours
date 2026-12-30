@@ -20,6 +20,7 @@
 #include <unistd.h>
 #endif
 
+#include "../base64.h"
 #include "json.h"
 
 #include "key_codes.h"
@@ -45,30 +46,6 @@ inline bool g_initialized = false;
 inline bool g_exit_requested = false;
 inline std::string g_input_buffer;
 inline int g_stdout_fd = -1; // Can be set to use a different fd for output
-
-inline std::string base64_encode(const std::vector<uint8_t> &data) {
-  static const char *chars =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string result;
-  result.reserve((data.size() + 2) / 3 * 4);
-
-  for (size_t i = 0; i < data.size(); i += 3) {
-    uint32_t n = static_cast<uint32_t>(data[i]) << 16;
-    if (i + 1 < data.size()) {
-      n |= static_cast<uint32_t>(data[i + 1]) << 8;
-    }
-    if (i + 2 < data.size()) {
-      n |= static_cast<uint32_t>(data[i + 2]);
-    }
-
-    result.push_back(chars[(n >> 18) & 0x3F]);
-    result.push_back(chars[(n >> 12) & 0x3F]);
-    result.push_back((i + 1 < data.size()) ? chars[(n >> 6) & 0x3F] : '=');
-    result.push_back((i + 2 < data.size()) ? chars[n & 0x3F] : '=');
-  }
-
-  return result;
-}
 
 inline bool has_stdin_data() {
 #ifdef _WIN32
