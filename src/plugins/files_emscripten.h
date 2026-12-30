@@ -7,6 +7,9 @@
 
 #include <emscripten.h>
 
+#include <mutex>
+#include <unordered_set>
+
 #include "../base64.h"
 #include "ui/text_units.h"
 
@@ -74,10 +77,26 @@ inline std::optional<std::string> web_storage_decode(std::string_view stored) {
   return std::nullopt;
 }
 
+// Session writes localStorage never took: refused commits and file
+// groups. The stale mirror must not shadow them until a commit lands.
+inline std::unordered_set<std::string> &unmirrored_keys() {
+  static std::unordered_set<std::string> keys;
+  return keys;
+}
+inline std::mutex &unmirrored_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
 inline std::optional<std::string> web_storage_read(const fs::path &path) {
   if (storage_suppressed > 0)
     return std::nullopt;
   const std::string key = web_storage_key(path);
+  {
+    std::lock_guard<std::mutex> lock(unmirrored_mutex());
+    if (unmirrored_keys().contains(key))
+      return std::nullopt;
+  }
   // Another tab can rewrite the key between sizing and copying.
   for (int attempt = 0; attempt < 3; attempt++) {
     const int length = web_local_storage_get(key.c_str(), nullptr, 0);
@@ -105,12 +124,22 @@ inline std::optional<std::string> web_storage_read(const fs::path &path) {
 }
 
 inline bool storage_commit(const fs::path &path, std::string_view content) {
-  if (storage_suppressed > 0)
-    return true;
   const std::string key = web_storage_key(path);
-  const std::string value = web_storage_encode(content);
-  if (web_local_storage_set(key.c_str(), value.c_str()) == 1)
+  if (storage_suppressed > 0) {
+    std::lock_guard<std::mutex> lock(unmirrored_mutex());
+    unmirrored_keys().insert(key);
     return true;
+  }
+  const std::string value = web_storage_encode(content);
+  if (web_local_storage_set(key.c_str(), value.c_str()) == 1) {
+    std::lock_guard<std::mutex> lock(unmirrored_mutex());
+    unmirrored_keys().erase(key);
+    return true;
+  }
+  {
+    std::lock_guard<std::mutex> lock(unmirrored_mutex());
+    unmirrored_keys().insert(key);
+  }
   log_warn("write_string_atomic: localStorage refused {} ({} bytes). The "
            "file exists for this session only, so the save didn't count",
            path.string(), content.size());

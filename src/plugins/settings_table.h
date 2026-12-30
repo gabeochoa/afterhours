@@ -90,14 +90,25 @@ SettingField<T> setting_field(std::string_view name, M T::*member) {
                     (kind == SettingKind::Int && j.is_number_integer()) ||
                     (kind == SettingKind::Float && j.is_number()) ||
                     (kind == SettingKind::String && j.is_string());
-    if (!ok)
+    if (!ok) {
       err = std::format("setting '{}': expected {}, got {}", name,
                         kind == SettingKind::Bool    ? "boolean"
                         : kind == SettingKind::Int   ? "integer"
                         : kind == SettingKind::Float ? "number"
                                                      : "string",
                         j.type_name());
-    return ok;
+      return false;
+    }
+    if constexpr ((std::is_integral_v<M> && !std::is_same_v<M, bool>) ||
+                  std::is_floating_point_v<M>) {
+      try {
+        (void)j.template get<M>();
+      } catch (const std::exception &) {
+        err = std::format("setting '{}': number is out of range", name);
+        return false;
+      }
+    }
+    return true;
   };
   field.set_json = [member](T &obj, const json &j) {
     obj.*member = j.get<M>();

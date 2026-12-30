@@ -158,6 +158,14 @@ inline constexpr int fatal_signals[] = {SIGSEGV, SIGABRT,
 #endif
                                         SIGILL, SIGFPE};
 
+inline constexpr std::size_t fatal_signal_count =
+    sizeof(fatal_signals) / sizeof(fatal_signals[0]);
+
+inline auto &previous_signals() {
+  static void (*handlers[fatal_signal_count])(int) = {};
+  return handlers;
+}
+
 inline bool write_report_file(const char *what) {
   if (report_path_buffer()[0] == '\0')
     return false;
@@ -236,8 +244,11 @@ inline void install_handler() {
   if (detail::installed())
     return;
   detail::installed() = true;
-  for (int sig : detail::fatal_signals)
-    std::signal(sig, detail::on_signal);
+  for (std::size_t i = 0; i < detail::fatal_signal_count; i++) {
+    const auto previous =
+        std::signal(detail::fatal_signals[i], detail::on_signal);
+    detail::previous_signals()[i] = previous == SIG_ERR ? SIG_DFL : previous;
+  }
   detail::previous_terminate() = std::set_terminate(detail::on_terminate);
 }
 
@@ -256,8 +267,18 @@ inline void install(const char *report_path) {
 }
 
 inline void uninstall() {
-  for (int sig : detail::fatal_signals)
-    std::signal(sig, SIG_DFL);
+  if (!detail::installed())
+    return;
+  for (std::size_t i = 0; i < detail::fatal_signal_count; i++) {
+    const auto previous = detail::previous_signals()[i]
+                              ? detail::previous_signals()[i]
+                              : SIG_DFL;
+    const auto current = std::signal(detail::fatal_signals[i], previous);
+    // A handler the host installed after us isn't ours to remove.
+    if (current != detail::on_signal && current != SIG_ERR)
+      std::signal(detail::fatal_signals[i], current);
+    detail::previous_signals()[i] = nullptr;
+  }
   if (detail::previous_terminate() != nullptr)
     std::set_terminate(detail::previous_terminate());
   if (detail::sink_chained() && log_sink_fn == detail::tail_sink)

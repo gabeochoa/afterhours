@@ -75,6 +75,7 @@ class AssetPack : public AssetReader {
                           static_cast<std::streamsize>(data.size()));
             }
         }
+        out.close();
         return out.good();
     }
 

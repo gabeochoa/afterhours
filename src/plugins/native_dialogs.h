@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -63,7 +64,12 @@ class Queue {
         processing_ = true;
         drain_inbox();
         auto batch = std::exchange(pending_, {});
+        not_started.clear();
+        cancelled_in_batch.clear();
+        for (const auto &item : batch) not_started.insert(item.first);
         for (const auto &[id, request] : batch) {
+            not_started.erase(id);
+            if (cancelled_in_batch.erase(id)) continue;
             if (async_backend) {
                 start_async(id, request);
             } else {
@@ -88,14 +94,19 @@ class Queue {
             store_completed(id, Cancelled{});
             return true;
         }
+        if (not_started.erase(id)) {
+            cancelled_in_batch.insert(id);
+            store_completed(id, Cancelled{});
+            return true;
+        }
         CancelFn cancel_fn;
         {
-            std::lock_guard lock(mutex);
-            auto it = cancels.find(id);
-            if (it == cancels.end()) return false;
+            std::lock_guard lock(async_state->mutex);
+            auto it = async_state->cancels.find(id);
+            if (it == async_state->cancels.end()) return false;
             cancel_fn = std::move(it->second);
-            cancels.erase(it);
-            ignored.insert(id);
+            async_state->cancels.erase(it);
+            async_state->ignored.insert(id);
         }
         store_completed(id, Cancelled{});
         if (cancel_fn) cancel_fn();
@@ -112,30 +123,34 @@ class Queue {
  private:
     void start_async(RequestId id, const Request &request) {
         {
-            std::lock_guard lock(mutex);
-            cancels.emplace(id, CancelFn{});
+            std::lock_guard lock(async_state->mutex);
+            async_state->cancels.emplace(id, CancelFn{});
         }
         try {
-            auto cancel_fn = async_backend(request, [this, id](Result result) {
-                std::lock_guard lock(mutex);
-                if (ignored.erase(id)) return;
-                inbox.emplace_back(id, std::move(result));
-            });
-            std::lock_guard lock(mutex);
-            if (auto it = cancels.find(id); it != cancels.end())
+            // The completion holds the state, not the Queue: a dialog can
+            // outlive the queue that started it.
+            auto cancel_fn = async_backend(
+                request, [state = async_state, id](Result result) {
+                    std::lock_guard lock(state->mutex);
+                    if (state->ignored.erase(id)) return;
+                    if (!state->cancels.erase(id)) return;
+                    state->inbox.emplace_back(id, std::move(result));
+                });
+            std::lock_guard lock(async_state->mutex);
+            if (auto it = async_state->cancels.find(id); it != async_state->cancels.end())
                 it->second = std::move(cancel_fn);
         } catch (const std::exception &e) {
-            std::lock_guard lock(mutex);
-            cancels.erase(id);
-            inbox.emplace_back(id, Error{e.what()});
+            std::lock_guard lock(async_state->mutex);
+            if (async_state->cancels.erase(id))
+                async_state->inbox.emplace_back(id, Error{e.what()});
         }
     }
 
     void drain_inbox() {
         std::deque<std::pair<RequestId, Result>> ready;
         {
-            std::lock_guard lock(mutex);
-            ready = std::exchange(inbox, {});
+            std::lock_guard lock(async_state->mutex);
+            ready = std::exchange(async_state->inbox, {});
         }
         for (auto &[id, result] : ready) store_completed(id, std::move(result));
     }
@@ -153,10 +168,15 @@ class Queue {
     bool processing_ = false;
     std::deque<std::pair<RequestId, Request>> pending_;
     std::map<RequestId, Result> completed_;
-    std::mutex mutex;
-    std::deque<std::pair<RequestId, Result>> inbox;
-    std::map<RequestId, CancelFn> cancels;
-    std::set<RequestId> ignored;
+    std::set<RequestId> not_started;
+    std::set<RequestId> cancelled_in_batch;
+    struct AsyncState {
+        std::mutex mutex;
+        std::deque<std::pair<RequestId, Result>> inbox;
+        std::map<RequestId, CancelFn> cancels;
+        std::set<RequestId> ignored;
+    };
+    std::shared_ptr<AsyncState> async_state = std::make_shared<AsyncState>();
 };
 
 }

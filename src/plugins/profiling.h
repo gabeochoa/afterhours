@@ -87,6 +87,8 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
         selected.average_frame_ms = selected.recent_average_frame_ms = selected.total_ms / static_cast<double>(count);
         selected.last_frame_ms = sample.frame_history[last];
         selected.entity_count = sample.entity_count;
+        selected.frame_history.assign(sample.frame_history.begin() + first,
+                                      sample.frame_history.begin() + last + 1);
         result.systems.push_back(std::move(selected));
     }
     return result;
@@ -210,6 +212,7 @@ class Collector {
             value.recent_ms += value.sample.last_frame_ms - value.history[frame_index];
             value.history[frame_index] = value.sample.last_frame_ms;
             value.sample.total_ms += value.sample.last_frame_ms;
+            value.sample.peak_frame_ms = std::max(value.sample.peak_frame_ms, value.sample.last_frame_ms);
             value.sample.calls += std::exchange(value.frame_calls, 0);
             value.sample.entity_count = value.frame_entity_count;
         }
@@ -218,8 +221,9 @@ class Collector {
             spike.frame = frames_;
             spike.frame_ms = elapsed_ms;
             spike.systems.reserve(systems_.size());
+            const auto count = std::min<std::uint64_t>(frames_, history_.size());
             for (const auto &[key, value] : systems_)
-                spike.systems.push_back(value.sample);
+                spike.systems.push_back(materialized(value, count));
             spikes_.push_back(std::move(spike));
             if (spikes_.size() > options_.spike_capacity)
                 spikes_.erase(spikes_.begin());
@@ -257,9 +261,7 @@ class Collector {
         const auto count = std::min<std::uint64_t>(frames_, history_.size());
         result.systems.reserve(systems_.size());
         for (const auto &[key, value] : systems_) {
-            auto sample = value.sample;
-            sample.recent_average_frame_ms = count ? std::max(0., value.recent_ms) / static_cast<double>(count) : 0;
-            sample.average_frame_ms = frames_ ? sample.total_ms / static_cast<double>(frames_) : 0;
+            auto sample = materialized(value, count);
             if (include_system_history) {
                 sample.frame_history.reserve(count);
                 for (auto frame = frames_ - count; frame < frames_; ++frame)
@@ -325,6 +327,12 @@ class Collector {
     detail::Clock::time_point process_time_{};
     ProcessMetrics last_process_{};
     std::optional<double> cpu_percent_, resident_mb_;
+    SystemSample materialized(const Accum &value, std::uint64_t count) const {
+        auto sample = value.sample;
+        sample.recent_average_frame_ms = count ? std::max(0., value.recent_ms) / static_cast<double>(count) : 0;
+        sample.average_frame_ms = frames_ ? sample.total_ms / static_cast<double>(frames_) : 0;
+        return sample;
+    }
     void sample_process() {
         if (!options_.sample_process) return;
         const auto now = detail::Clock::now();
