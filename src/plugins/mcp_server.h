@@ -168,12 +168,36 @@ inline Json get_tools_list() {
   });
 }
 
-inline Json handle_request(const Json &request) {
+inline Json error_response(Json response, int code, const std::string &message) {
+  response["error"] = {{"code", code}, {"message", message}};
+  return response;
+}
+
+// A required integer argument. Json::get<int> range-checks, but it would
+// truncate 1.5, so the JSON value itself has to be an integer first.
+inline bool int_argument(const Json &arguments, const char *name, int &out) {
+  const Json value = arguments[name];
+  if (!value.is_number_integer())
+    return false;
+  try {
+    out = value.get<int>();
+  } catch (const JsonError &) {
+    return false;
+  }
+  return true;
+}
+
+inline Json dispatch_request(const Json &request) {
   Json response;
   response["jsonrpc"] = "2.0";
 
   if (request.contains("id")) {
     response["id"] = request["id"];
+  }
+  if (!request.is_object() || !request["method"].is_string()) {
+    if (!response.contains("id"))
+      response["id"] = Json();
+    return error_response(response, -32600, "Invalid Request");
   }
 
   std::string method = request.value("method", "");
@@ -196,9 +220,16 @@ inline Json handle_request(const Json &request) {
   }
 
   if (method == "tools/call") {
-    auto params = request.value("params", Json::object());
+    const Json params = request["params"];
+    if (!params.is_object() || !params["name"].is_string() ||
+        (params.contains("arguments") && !params["arguments"].is_object()))
+      return error_response(response, -32602, "Invalid params");
     std::string tool_name = params.value("name", "");
     auto arguments = params.value("arguments", Json::object());
+    if ((tool_name == "key_press" || tool_name == "key_down" ||
+         tool_name == "key_up") &&
+        arguments.contains("key") && !arguments["key"].is_string())
+      return error_response(response, -32602, "Invalid params");
 
     if (tool_name == "ping") {
       response["result"] = {
@@ -229,8 +260,10 @@ inline Json handle_request(const Json &request) {
     }
 
     if (tool_name == "mouse_move") {
-      int x = arguments.value("x", 0);
-      int y = arguments.value("y", 0);
+      int x = 0;
+      int y = 0;
+      if (!int_argument(arguments, "x", x) || !int_argument(arguments, "y", y))
+        return error_response(response, -32602, "Invalid params");
       if (g_config.mouse_move) {
         g_config.mouse_move(x, y);
         response["result"] = {
@@ -244,9 +277,14 @@ inline Json handle_request(const Json &request) {
     }
 
     if (tool_name == "mouse_click") {
-      int x = arguments.value("x", 0);
-      int y = arguments.value("y", 0);
+      int x = 0;
+      int y = 0;
+      if (!int_argument(arguments, "x", x) || !int_argument(arguments, "y", y) ||
+          (arguments.contains("button") && !arguments["button"].is_string()))
+        return error_response(response, -32602, "Invalid params");
       std::string button_str = arguments.value("button", "left");
+      if (button_str != "left" && button_str != "right")
+        return error_response(response, -32602, "Invalid params");
       int button = (button_str == "right") ? 1 : 0;
       if (g_config.mouse_click) {
         g_config.mouse_click(x, y, button);
@@ -351,6 +389,15 @@ inline Json handle_request(const Json &request) {
   return response;
 }
 
+inline Json handle_request(const Json &request) {
+  Json response = dispatch_request(request);
+  // No id means a notification: it runs, and JSON-RPC says never reply.
+  if (request.is_object() && !request.contains("id") &&
+      request["method"].is_string())
+    return Json();
+  return response;
+}
+
 inline void process_message(const std::string &message) {
   try {
     Json request = Json::parse(message);
@@ -360,10 +407,11 @@ inline void process_message(const std::string &message) {
       write_stdout(response_str);
     }
   } catch (const std::exception &e) {
-    Json error_response;
-    error_response["jsonrpc"] = "2.0";
-    error_response["error"] = {{"code", -32700}, {"message", "Parse error"}};
-    std::string response_str = error_response.dump() + "\n";
+    Json response;
+    response["jsonrpc"] = "2.0";
+    response["id"] = Json();
+    std::string response_str =
+        error_response(response, -32700, "Parse error").dump() + "\n";
     write_stdout(response_str);
   }
 }
@@ -372,6 +420,8 @@ inline void process_message(const std::string &message) {
 
 inline void init(const MCPConfig &config, int stdout_fd = -1) {
   detail::g_config = config;
+  detail::g_exit_requested = false;
+  detail::g_input_buffer.clear();
   detail::g_initialized = true;
   detail::g_stdout_fd = stdout_fd;
 

@@ -203,15 +203,15 @@ void files::ProvidesResourcePaths::for_resources_in_folder(
 
 bool files::ProvidesResourcePaths::ensure_directory_exists(
     const fs::path &path) {
-  if (fs::exists(path)) {
+  std::error_code ec;
+  if (fs::is_directory(path, ec)) {
     return true;
   }
-  bool was_created = fs::create_directories(path);
-  if (was_created) {
+  if (fs::create_directories(path, ec)) {
     log_info("Created directory: {}", path.string());
-    return true;
   }
-  return false;
+  ec.clear();
+  return fs::is_directory(path, ec);
 }
 
 void files::add_singleton_components(Entity &entity,

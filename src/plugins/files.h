@@ -120,6 +120,9 @@ inline fs::path absolute_normal(const fs::path &path, std::error_code &ec) {
 }
 
 inline std::optional<std::string> read_filesystem(const fs::path &path) {
+  std::error_code ec;
+  if (fs::is_directory(path, ec))
+    return std::nullopt;
   std::ifstream in(path, std::ios::binary);
   if (!in)
     return std::nullopt;
