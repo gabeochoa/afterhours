@@ -350,8 +350,8 @@ struct ComponentConfig {
   ComponentConfig &with_margin(Spacing spacing) {
     auto gap_size = spacing_to_size(spacing);
     margin = Margin{.top = gap_size,
-                    .bottom = gap_size,
                     .left = gap_size,
+                    .bottom = gap_size,
                     .right = gap_size};
     return *this;
   }
@@ -510,16 +510,16 @@ struct ComponentConfig {
     text_selectable = selectable;
     return *this;
   }
-  ComponentConfig &with_copy_disabled(bool disabled = true) {
-    text_copy_disabled = disabled;
+  ComponentConfig &with_copy_disabled(bool is_disabled = true) {
+    text_copy_disabled = is_disabled;
     return *this;
   }
-  ComponentConfig &with_cut_disabled(bool disabled = true) {
-    text_cut_disabled = disabled;
+  ComponentConfig &with_cut_disabled(bool is_disabled = true) {
+    text_cut_disabled = is_disabled;
     return *this;
   }
-  ComponentConfig &with_paste_disabled(bool disabled = true) {
-    text_paste_disabled = disabled;
+  ComponentConfig &with_paste_disabled(bool is_disabled = true) {
+    text_paste_disabled = is_disabled;
     return *this;
   }
   ComponentConfig &with_slider_style(const SliderStyle &style) {
@@ -527,8 +527,8 @@ struct ComponentConfig {
     return *this;
   }
 
-  ComponentConfig &with_escape_blurs(bool blur = true) {
-    text_escape_blurs = blur;
+  ComponentConfig &with_escape_blurs(bool blurs = true) {
+    text_escape_blurs = blurs;
     return *this;
   }
   ComponentConfig &with_toggle_indicators(const std::string &on,
@@ -717,12 +717,12 @@ struct ComponentConfig {
     tooltip_placement = placement;
     return *this;
   }
-  ComponentConfig &with_tooltip_font_size(Size size) {
-    tooltip_font_size = size;
+  ComponentConfig &with_tooltip_font_size(Size tooltip_size) {
+    tooltip_font_size = tooltip_size;
     return *this;
   }
-  ComponentConfig &with_tooltip_padding(float padding) {
-    tooltip_padding = padding;
+  ComponentConfig &with_tooltip_padding(float padding_px) {
+    tooltip_padding = padding_px;
     return *this;
   }
   ComponentConfig &with_tooltip_gap(float gap) {
@@ -1220,9 +1220,9 @@ struct ComponentConfig {
   }
 
   ComponentConfig &with_shadow(ShadowStyle style, float offset_x = 4.0f,
-                               float offset_y = 4.0f, float blur = 8.0f,
+                               float offset_y = 4.0f, float blur_radius = 8.0f,
                                Color color = Color{0, 0, 0, 80}) {
-    shadow_config = Shadow{style, offset_x, offset_y, blur, color};
+    shadow_config = Shadow{style, offset_x, offset_y, blur_radius, color};
     return *this;
   }
 
@@ -1234,9 +1234,9 @@ struct ComponentConfig {
   }
 
   ComponentConfig &with_soft_shadow(float offset_x = 4.0f,
-                                    float offset_y = 6.0f, float blur = 12.0f,
+                                    float offset_y = 6.0f, float blur_radius = 12.0f,
                                     Color color = Color{0, 0, 0, 60}) {
-    shadow_config = Shadow::soft(offset_x, offset_y, blur, color);
+    shadow_config = Shadow::soft(offset_x, offset_y, blur_radius, color);
     return *this;
   }
 
@@ -1281,8 +1281,8 @@ struct ComponentConfig {
   // logical pixels.
   ComponentConfig &with_soft_text_shadow(float offset_x = 2.0f,
                                          float offset_y = 2.0f,
-                                         float blur = 4.0f) {
-    text_shadow_config = TextShadow::soft(offset_x, offset_y, blur);
+                                         float blur_radius = 4.0f) {
+    text_shadow_config = TextShadow::soft(offset_x, offset_y, blur_radius);
     return *this;
   }
 

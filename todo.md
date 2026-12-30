@@ -46,7 +46,7 @@ catch the important classes without adding a new test file for each one.
   install the crash handler. It isn't in `examples/run_all_as_tests.sh`
   today, and it builds only because it doesn't include the broken header a
   real game needs.
-- [ ] Add one representative consumer compile with the library on `-I`, not
+- [x] Add one representative consumer compile with the library on `-I`, not
   `-isystem`, under strict warnings such as `-Wshadow -Wconversion`.
   Catalog examples already request those warnings, but system-header
   treatment suppresses them inside the library. Fix the reported library
