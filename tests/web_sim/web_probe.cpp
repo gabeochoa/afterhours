@@ -15,6 +15,16 @@ bool web_probe_capture() {
                                              std::filesystem::path("o.png"));
 }
 
+// sapp_run returns immediately here and the callbacks live on, so run()
+// must at least compile and link its by-value callbacks for the web.
+void web_probe_run() {
+  afterhours::graphics::RunConfig cfg{};
+  cfg.width = 64;
+  cfg.height = 64;
+  cfg.frame = [] {};
+  afterhours::graphics::run(cfg);
+}
+
 bool web_probe_headless_device() {
   afterhours::graphics::Config cfg{};
   cfg.display = afterhours::graphics::DisplayMode::Headless;
