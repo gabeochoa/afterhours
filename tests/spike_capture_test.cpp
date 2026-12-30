@@ -28,7 +28,12 @@ TEST(slow_frame_is_captured_with_its_samples) {
     CHECK(spikes[0].frame_ms == 42);
     CHECK(spikes[0].systems.size() == 2);
     for (const auto &sample : spikes[0].systems) {
-        if (sample.name == "work") CHECK(sample.last_frame_ms == 11);
+        if (sample.name == "work") {
+            CHECK(sample.last_frame_ms == 11);
+            CHECK(sample.peak_frame_ms == 11);
+            CHECK(sample.average_frame_ms == 11);
+            CHECK(sample.recent_average_frame_ms == 11);
+        }
         if (sample.name == "render") CHECK(sample.last_frame_ms == 31);
     }
     CHECK(collector.snapshot().spikes.size() == 1);

@@ -258,6 +258,43 @@ int main() {
             "pong",
         "MCP-shaped nested initializer");
 
+  try {
+    check(Json(std::string_view{}).dump() == "\"\"",
+          "default empty string_view is an empty string");
+    Json empty_key = Json::object();
+    empty_key[std::string_view{}] = 1;
+    check(empty_key.contains(std::string_view{}),
+          "default empty string_view works as a key");
+  } catch (const std::exception &) {
+    check(false, "default empty string_view does not throw");
+  }
+  const auto numeric_throws = [](auto fn) {
+    try {
+      fn();
+    } catch (const afterhours::JsonError &) {
+      return true;
+    }
+    return false;
+  };
+  check(numeric_throws([] { (void)Json::parse("5000000000").get<int>(); }),
+        "unsigned JSON value does not truncate into int");
+  check(numeric_throws([] { (void)Json::parse("-1").get<unsigned>(); }),
+        "negative JSON value does not wrap into unsigned");
+  check(numeric_throws([] { (void)Json::parse("1e100").get<int>(); }),
+        "huge JSON real does not overflow int conversion");
+  check(numeric_throws([] { (void)Json::parse("1e100").get<float>(); }),
+        "huge JSON real does not silently become float infinity");
+  check(Json::parse("2147483647").get<int>() == 2147483647 &&
+            Json::parse("-2147483648.0").get<int>() == -2147483647 - 1,
+        "in-range numeric edges still convert");
+  check(Json::parse("-9223372036854775808.0").get<long long>() ==
+                (-9223372036854775807LL - 1) &&
+            Json::parse("-0.9").get<unsigned long long>() == 0,
+        "64-bit truncation edges match the narrow types");
+  check(numeric_throws(
+            [] { (void)Json::parse("-1.0").get<unsigned long long>(); }),
+        "a real that truncates below unsigned is out of range");
+
   if (!failures) std::printf("json_test PASS\n");
   return failures ? 1 : 0;
 }

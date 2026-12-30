@@ -2,6 +2,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <utility>
 
 struct Data {
   int volume = 50;
@@ -63,6 +65,27 @@ int main() {
   fresh.data.volume = 3;
   check(settings::save_to_json(&fresh, path), "fresh save succeeds");
   check(read_all(path).find("\"volume\": 3") != std::string::npos, "fresh content written");
+
+  const std::string escaped = settings_preserve::splice(
+      "{ \"\\u0061\": {\"x\":1 /*keep*/}, \"b\":1 }",
+      Json::parse(R"({"a":{"x":1},"b":2})"));
+  check(escaped.find("/*keep*/") != std::string::npos &&
+            escaped.find("\\u0061") != std::string::npos,
+        "unicode-escaped key keeps its member and comment");
+  for (const auto &[before, after] :
+       {std::pair<std::string, std::string>{
+            "//h\n{\"a\":1, \"b\":2}", R"({"a":1,"c":3})"},
+        {"//h\n{\"b\":2}", R"({"c":3})"},
+        {"{/*keep*/}", R"({"c":3})"}}) {
+    const std::string spliced =
+        settings_preserve::splice(before, Json::parse(after));
+    check(!spliced.empty() &&
+              settings_preserve::parse_tolerant(spliced) == Json::parse(after),
+          "removing and adding keys still splices");
+    check(spliced.find("//h") != std::string::npos ||
+              spliced.find("/*keep*/") != std::string::npos,
+          "the spliced text kept its comment");
+  }
 
   std::filesystem::remove_all(dir);
   if (!failures) std::printf("settings_comment_test PASS\n");

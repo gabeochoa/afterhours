@@ -133,6 +133,22 @@ int main() {
     CHECK(cache.size() == 0 && cache.accounted_bytes() == 0);
   }
 
+  {
+    ByteCache<std::string, std::string> source(100, &str_cost);
+    source.put("a", std::string(10, 'a'));
+    source.put("b", std::string(10, 'b'));
+    ByteCache<std::string, std::string> copy = source;
+    source.clear();
+    for (int i = 0; i < 8; i++)
+      source.put("churn" + std::to_string(i), std::string(10, 'x'));
+    const std::string *copied = copy.get("a");
+    CHECK(copied && *copied == std::string(10, 'a'));
+    CHECK(copy.erase("b") && copy.size() == 1);
+    ByteCache<std::string, std::string> assigned(1, &str_cost);
+    assigned = copy;
+    CHECK(assigned.get("a") && *assigned.get("a") == std::string(10, 'a'));
+  }
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)
     std::printf("All checks passed!\n");

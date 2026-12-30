@@ -186,6 +186,25 @@ int main() {
           "the session copy is still there to play with");
     fs::remove(path, ec);
     check(!files::read_string(path), "and it's honestly gone after a reload");
+
+    check(files::write_string_atomic(path, "mirrored-old"),
+          "an earlier session copy reached localStorage");
+    refuse_writes = true;
+    check(!files::write_string_atomic(path, "session-new"),
+          "the next save is refused");
+    refuse_writes = false;
+    check(files::read_string(path) == "session-new",
+          "the session copy outranks the stale mirror");
+    const fs::path journal = save / "stale.afh-journal";
+    check(files::write_file_group(journal, {{path, "group-new"}}),
+          "a session-only group writes over a mirrored member");
+    check(files::read_string(path) == "group-new",
+          "and its member is not shadowed by the mirror either");
+    check(files::write_string_atomic(path, "mirrored-again"),
+          "a later ordinary save reaches localStorage");
+    fs::remove(path, ec);
+    check(files::read_string(path) == "mirrored-again",
+          "so the mirror counts again after a reload");
   }
   {
     const fs::path path = save / "tampered.json";
