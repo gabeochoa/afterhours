@@ -326,6 +326,8 @@ struct RunConfig {
   bool enable_file_drop = false;
   bool macos_forward_cmd_chords = false;
 
+  bool live_resize_sync_draw = true; // env wins; see live_resize.h
+
   float fixed_dt = 0.f;
   int sim_steps = 1;
 
