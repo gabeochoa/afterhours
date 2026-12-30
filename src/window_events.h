@@ -3,7 +3,13 @@
 #include <mutex>
 #include <vector>
 
-namespace afterhours::window_events {
+namespace afterhours {
+
+namespace os {
+enum struct Appearance { Light, Dark, Unknown };
+}
+
+namespace window_events {
 
 enum class Type {
   Resized,
@@ -12,6 +18,7 @@ enum class Type {
   Revealed,
   Suspended,
   Resumed,
+  AppearanceChanged,
 };
 
 struct Event {
@@ -19,6 +26,8 @@ struct Event {
   int width = 0;
   int height = 0;
   float scale = 0.f;
+  // Last: positional {type,width,height,scale} keeps meaning.
+  os::Appearance appearance = os::Appearance::Unknown;
 };
 
 namespace detail {
@@ -27,6 +36,7 @@ struct State {
   std::vector<Event> pending;
   bool occluded = false;
   float scale = 0.f;
+  os::Appearance appearance = os::Appearance::Unknown;
 };
 inline State &state() {
   static State s;
@@ -43,6 +53,9 @@ inline void push(Event e) {
     s.occluded = false;
   if (e.scale > 0.f)
     s.scale = e.scale;
+  if (e.type == Type::AppearanceChanged &&
+      e.appearance != os::Appearance::Unknown)
+    s.appearance = e.appearance;
   s.pending.push_back(e);
 }
 
@@ -66,12 +79,20 @@ inline float last_scale() {
   return s.scale;
 }
 
+inline os::Appearance last_appearance() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  return s.appearance;
+}
+
 inline void clear() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
   s.pending.clear();
   s.occluded = false;
   s.scale = 0.f;
+  s.appearance = os::Appearance::Unknown;
 }
 
+}
 }
