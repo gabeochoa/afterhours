@@ -124,6 +124,7 @@ ALL_TESTS := \
 	reveal_test \
 	motion_config_test \
 	reduced_motion_test \
+	reduced_motion_optional_test \
 	gesture_availability_test \
 	appearance_test \
 	frame_loop_test \
@@ -815,6 +816,7 @@ $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/na
 
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
+$(OUT)/reduced_motion_optional_test: LDFLAGS_T += -framework AppKit
 $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
 endif
 
