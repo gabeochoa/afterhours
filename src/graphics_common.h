@@ -396,6 +396,7 @@ struct BackendInterface {
   bool (*is_headless)() = nullptr;
   RenderTextureType &(*get_render_texture)() = nullptr;
   bool (*resize_render_target)(int, int, int) = nullptr;
+  bool (*prewarm)() = nullptr;
 };
 
 namespace detail {
@@ -552,6 +553,12 @@ inline RenderTextureType &get_render_texture() {
     return backend.get_render_texture();
   }
   return detail::dummy_texture();
+}
+
+// After fonts; not a frame. False if GPU/pass unavailable.
+inline bool prewarm() {
+  auto &backend = get_backend();
+  return backend.prewarm && backend.prewarm();
 }
 
 inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
