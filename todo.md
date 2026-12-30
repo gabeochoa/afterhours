@@ -42,7 +42,7 @@ catch the important classes without adding a new test file for each one.
   Don't rerun the whole suite for every backend; the shared raylib/sokol
   cases already cover behavior, and this job is for missing symbols and
   backend-only breakage.
-- [ ] Build `examples/web` with real Emscripten in CI and make the example
+- [x] Build `examples/web` with real Emscripten in CI and make the example
   install the crash handler. It isn't in `examples/run_all_as_tests.sh`
   today, and it builds only because it doesn't include the broken header a
   real game needs.

@@ -5,7 +5,7 @@
 #   make serve  - build web, then serve it on :8000
 #   make clean  - remove build artifacts
 #
-# Sokol targets WebGL natively, so `make web` is a single emcc invocation and
+# Sokol targets WebGL natively, so `make web` is a single em++ invocation and
 # needs nothing but the Emscripten SDK (see README).
 
 # <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
@@ -24,8 +24,9 @@ demo: main.cpp sokol_impl.cc
 	clang++ main.o sokol_impl.o $(FRAMEWORKS) -o demo
 
 # ---- Web build (Emscripten, WebGL2) -----------------------------------------
+# em++, not emcc: emcc doesn't link the C++ runtime.
 web: main.cpp sokol_impl.cc
-	emcc $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
+	em++ $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
 	    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -o index.html
 
 serve: web

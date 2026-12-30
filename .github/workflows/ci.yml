@@ -92,3 +92,22 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  web:
+    # Pinned real Emscripten; the mock can't prove the SDK agrees.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 7.0.3
+          actions-cache-folder: emsdk-cache
+
+      - name: Build examples/web
+        run: |
+          emcc --version
+          make -C examples/web web
+          test -s examples/web/index.html
+          test -s examples/web/index.js
+          test -s examples/web/index.wasm
