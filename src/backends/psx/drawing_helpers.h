@@ -171,42 +171,6 @@ inline void set_blend_mode_separate(const blend::Separate &separate) {
   capture::record("blend_separate", RectangleType{}, ColorType{});
 }
 
-struct blend_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_scope(blend::Mode mode)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode(mode);
-  }
-  ~blend_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_scope(const blend_scope &) = delete;
-  blend_scope &operator=(const blend_scope &) = delete;
-};
-
-struct blend_separate_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_separate_scope(const blend::Separate &separate)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode_separate(separate);
-  }
-  ~blend_separate_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_separate_scope(const blend_separate_scope &) = delete;
-  blend_separate_scope &operator=(const blend_separate_scope &) = delete;
-};
-
 inline void begin_shader_mode(graphics::ShaderType &) {}
 inline void end_shader_mode() {}
 
