@@ -34,14 +34,13 @@ inline size_t scan_string(const std::string &s, size_t i) {
 }
 
 inline std::string decode_key(const std::string &s, size_t b, size_t e) {
-  std::string out;
-  for (size_t i = b + 1; i + 1 < e; ++i) {
-    if (s[i] == '\\' && i + 1 < e) {
-      char c = s[++i];
-      out += (c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c);
-    } else out += s[i];
+  // Let the JSON parser decode escapes; a hand list missed \b, \f, \u.
+  try {
+    return Json::parse(std::string_view(s).substr(b, e - b))
+        .get<std::string>();
+  } catch (...) {
+    return {};
   }
-  return out;
 }
 
 inline size_t scan_value(const std::string &s, size_t i) {
@@ -134,11 +133,19 @@ inline void collect(const std::string &s, const Json &oldj, const Json &newj,
       edits.push_back({b, e, ""});
     }
     if (!inserts.empty()) {
-      size_t k = o.close;
-      while (k > vs && std::string(" \t\n\r").find(s[k - 1]) != std::string::npos) --k;
-      bool empty = (k > vs && s[k - 1] == '{');
-      bool trailing = (k > vs && s[k - 1] == ',');
-      std::string ins = empty ? inserts : trailing ? " " + inserts : ", " + inserts;
+      // Judge punctuation by what remains: deletions keep the preceding
+      // separator, and comments can sit where a backwards scan looks.
+      const Member *last_kept = nullptr;
+      for (auto &m : o.members)
+        if (newj.contains(m.key)) last_kept = &m;
+      bool trailing = false;
+      if (last_kept) {
+        size_t j = last_kept->ve;
+        skip_ws_comments(s, j);
+        trailing = j < s.size() && s[j] == ',';
+      }
+      std::string ins =
+          !last_kept ? inserts : trailing ? " " + inserts : ", " + inserts;
       edits.push_back({o.close, o.close, ins});
     }
     return;

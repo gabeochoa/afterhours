@@ -204,7 +204,9 @@ inline bool inflate(std::span<const std::uint8_t> deflate,
               return false;
             const int prev = lengths[i - 1];
             const int repeat = 3 + static_cast<int>(br.bits(2));
-            for (int k = 0; k < repeat && i < total; k++)
+            if (repeat > total - i)
+              return false;
+            for (int k = 0; k < repeat; k++)
               lengths[i++] = static_cast<std::uint8_t>(prev);
           } else if (sym == 17) {
             i += 3 + static_cast<int>(br.bits(3));

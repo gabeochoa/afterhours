@@ -14,11 +14,13 @@
 //
 // Targets that use this header must also compile vendor/yyjson/yyjson.c as C.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 #include <istream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -106,6 +108,11 @@ class Json {
   void init_root(yyjson_mut_val *value) {
     val_ = checked(value);
     yyjson_mut_doc_set_root(raw_doc(), val_);
+  }
+
+  // A default string_view has null data; yyjson rejects that as bad_alloc.
+  static const char *view_data(std::string_view text) {
+    return text.data() ? text.data() : "";
   }
 
   static bool is_object_pair(const Json &value) {
@@ -223,7 +230,7 @@ public:
   }
 
   Json(std::string_view value) : doc_(make_doc()) {
-    init_root(yyjson_mut_strncpy(raw_doc(), value.data(), value.size()));
+    init_root(yyjson_mut_strncpy(raw_doc(), view_data(value), value.size()));
   }
 
   Json(const std::string &value) : Json(std::string_view(value)) {}
@@ -521,14 +528,14 @@ public:
 
   bool contains(std::string_view key) const {
     return is_object() &&
-           yyjson_mut_obj_getn(val_, key.data(), key.size()) != nullptr;
+           yyjson_mut_obj_getn(val_, view_data(key), key.size()) != nullptr;
   }
 
   bool contains(size_t index) const { return is_array() && index < size(); }
 
   Json at(std::string_view key) const {
     if (!is_object()) type_error("object");
-    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, key.data(), key.size());
+    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, view_data(key), key.size());
     if (!found) throw std::out_of_range("JSON object key not found");
     return Json(doc_, found);
   }
@@ -542,7 +549,7 @@ public:
 
   Json operator[](std::string_view key) const {
     if (!is_object()) return Json();
-    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, key.data(), key.size());
+    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, view_data(key), key.size());
     return found ? Json(doc_, found) : Json();
   }
 
@@ -553,12 +560,12 @@ public:
     }
     if (is_null()) yyjson_mut_set_obj(val_);
     if (!is_object()) type_error("object");
-    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, key.data(), key.size());
+    yyjson_mut_val *found = yyjson_mut_obj_getn(val_, view_data(key), key.size());
     if (found) return Json(doc_, found);
 
     yyjson_mut_val *child = checked(yyjson_mut_null(raw_doc()));
     yyjson_mut_val *key_val =
-        checked(yyjson_mut_strncpy(raw_doc(), key.data(), key.size()));
+        checked(yyjson_mut_strncpy(raw_doc(), view_data(key), key.size()));
     if (!yyjson_mut_obj_add(val_, key_val, child)) throw std::bad_alloc();
     return Json(doc_, child);
   }
@@ -791,14 +798,44 @@ public:
       return static_cast<U>(get<std::underlying_type_t<U>>());
     } else if constexpr (std::is_integral_v<U>) {
       if (!is_number()) type_error("number");
-      if (yyjson_mut_is_uint(val_))
-        return static_cast<U>(yyjson_mut_get_uint(val_));
-      if (yyjson_mut_is_sint(val_))
-        return static_cast<U>(yyjson_mut_get_sint(val_));
-      return static_cast<U>(yyjson_mut_get_real(val_));
+      const auto out_of_range = []() -> U {
+        throw JsonError("JSON number is out of range for the requested type");
+      };
+      if (yyjson_mut_is_uint(val_)) {
+        const uint64_t value = yyjson_mut_get_uint(val_);
+        if (std::cmp_greater(value, (std::numeric_limits<U>::max)()))
+          return out_of_range();
+        return static_cast<U>(value);
+      }
+      if (yyjson_mut_is_sint(val_)) {
+        const int64_t value = yyjson_mut_get_sint(val_);
+        if (std::cmp_less(value, (std::numeric_limits<U>::min)()) ||
+            std::cmp_greater(value, (std::numeric_limits<U>::max)()))
+          return out_of_range();
+        return static_cast<U>(value);
+      }
+      const double value = yyjson_mut_get_real(val_);
+      const double low = static_cast<double>((std::numeric_limits<U>::min)());
+      const double high =
+          std::is_signed_v<U>
+              ? -low
+              : static_cast<double>((std::numeric_limits<U>::max)()) + 1.0;
+      // Truncation makes values just inside low - 1 usable, except for
+      // 64-bit signed, where no double sits between low - 1 and low.
+      const bool below = (std::is_unsigned_v<U> || sizeof(U) < 8)
+                             ? value <= low - 1.0
+                             : value < low;
+      if (!std::isfinite(value) || below || value >= high)
+        return out_of_range();
+      return static_cast<U>(value);
     } else if constexpr (std::is_floating_point_v<U>) {
       if (!is_number()) type_error("number");
-      return static_cast<U>(yyjson_mut_get_num(val_));
+      const double value = yyjson_mut_get_num(val_);
+      if (std::isfinite(value) &&
+          std::fabs(value) >
+              static_cast<double>((std::numeric_limits<U>::max)()))
+        throw JsonError("JSON number is out of range for the requested type");
+      return static_cast<U>(value);
     } else if constexpr (is_string_map<U>::value) {
       if (!is_object()) type_error("object");
       U result;

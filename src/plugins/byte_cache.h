@@ -33,6 +33,31 @@ public:
     }
   }
 
+  // The default copy would keep iterators into the source list.
+  ByteCache(const ByteCache &other)
+      : budget_bytes(other.budget_bytes), cost_fn(other.cost_fn),
+        lru_list(other.lru_list), accounted(other.accounted),
+        hit_count(other.hit_count), miss_count(other.miss_count),
+        evict_count(other.evict_count), reject_count(other.reject_count) {
+    rebuild_index();
+  }
+  ByteCache &operator=(const ByteCache &other) {
+    if (this == &other)
+      return *this;
+    budget_bytes = other.budget_bytes;
+    cost_fn = other.cost_fn;
+    lru_list = other.lru_list;
+    accounted = other.accounted;
+    hit_count = other.hit_count;
+    miss_count = other.miss_count;
+    evict_count = other.evict_count;
+    reject_count = other.reject_count;
+    rebuild_index();
+    return *this;
+  }
+  ByteCache(ByteCache &&) = default;
+  ByteCache &operator=(ByteCache &&) = default;
+
   void set_cost(Cost cost) {
     cost_fn = std::move(cost);
     if (!cost_fn) {
@@ -129,6 +154,12 @@ private:
     V value;
     std::size_t cost = 0;
   };
+
+  void rebuild_index() {
+    index.clear();
+    for (auto it = lru_list.begin(); it != lru_list.end(); ++it)
+      index.emplace(it->key, it);
+  }
 
   void evict_lru() {
     if (lru_list.empty())

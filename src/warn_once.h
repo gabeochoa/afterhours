@@ -35,6 +35,8 @@ template <typename Key> inline bool warn_gate(const void *site, Key key) {
   do {                                                                         \
     /* Address is unique per expansion, which is what scopes the gate. */      \
     static const char afterhours_warn_site = 0;                                \
-    if (::log_detail::warn_gate(&afterhours_warn_site, (key)))                 \
+    if (::afterhours::get_log_level() <=                                       \
+            ::afterhours::LogSeverity::LOG_WARN &&                             \
+        ::log_detail::warn_gate(&afterhours_warn_site, (key)))                 \
       log_warn(__VA_ARGS__);                                                   \
   } while (0)
