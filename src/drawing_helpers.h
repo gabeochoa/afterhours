@@ -797,6 +797,14 @@ struct OwnedTexture {
   void gen_mipmaps() { gen_texture_mipmaps(handle); }
 };
 
+// A real GPU texture with dimensions, without taking ownership of it.
+inline bool texture_loaded(TextureType texture) {
+  OwnedTexture probe(texture);
+  const bool valid = probe.valid();
+  (void)probe.release();
+  return valid && texture.width > 0 && texture.height > 0;
+}
+
 // Move-only owning render target. ensure() (re)creates at a size;
 // contents are lost on resize. Scope brackets begin/end_texture_mode.
 struct RenderTarget {
