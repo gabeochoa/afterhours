@@ -21,23 +21,9 @@ jobs:
       - name: Check boundaries
         run: make -C tests check-boundaries
 
-      - name: Backend smoke (NONE, RAYLIB, SOKOL)
-        shell: bash
-        run: |
-          mkdir -p /tmp/afh-include
-          ln -sfn "$GITHUB_WORKSPACE" /tmp/afh-include/afterhours
-          printf '#include <afterhours/ah.h>\nint main() { return 0; }\n' > /tmp/backend_smoke.cpp
-          for backend in NONE RAYLIB SOKOL; do
-            echo "Compiling backend smoke ($backend)"
-            clang++ -std=c++20 -Wall -Wextra \
-              -DAFTER_HOURS_USE_${backend} \
-              -isystem /tmp/afh-include \
-              -isystem "$GITHUB_WORKSPACE/vendor" \
-              -isystem "$(brew --prefix)/include" \
-              -I"$(brew --prefix raylib)/include" \
-              -c /tmp/backend_smoke.cpp \
-              -o "/tmp/backend_smoke_${backend}.o"
-          done
+      - name: Linked backend consumer sweep (NONE, RAYLIB, SOKOL)
+        # Compile-only smoke missed an undefined symbol; this links and runs.
+        run: sh tools/backend_consumer_sweep.sh
 
       - name: Build all tests
         run: make -C tests all -j4
