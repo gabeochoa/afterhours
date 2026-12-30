@@ -66,7 +66,7 @@ struct IntroSequence {
       phase_time -= dur;
       if (current_phase == Phase::FadeIn) current_phase = Phase::Hold;
       else if (current_phase == Phase::Hold) current_phase = Phase::FadeOut;
-      else advance();
+      else advance(true);
     }
   }
 
@@ -77,10 +77,10 @@ struct IntroSequence {
 
 private:
   enum class Phase { FadeIn, Hold, FadeOut };
-  void advance() {
+  void advance(bool carry = false) {
     current_step++;
     current_phase = Phase::FadeIn;
-    phase_time = 0.f;
+    if (!carry) phase_time = 0.f;
     if (current_step >= steps.size()) finish();
   }
 

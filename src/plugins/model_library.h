@@ -1,10 +1,12 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <span>
@@ -121,7 +123,7 @@ struct Parser {
   }
 
   bool string(std::string &out) {
-    if (*p != '"') return false;
+    if (p >= end || *p != '"') return false;
     for (p++; p < end && *p != '"'; p++) {
       if (*p == '\\') {
         if (++p >= end) return false;
@@ -163,7 +165,12 @@ struct Parser {
 };
 inline bool vec3(const Json *j, std::array<float, 3> &out) {
   if (j == nullptr || j->type != Json::Arr || j->arr.size() != 3) return false;
-  for (int i = 0; i < 3; i++) out[static_cast<std::size_t>(i)] = static_cast<float>(j->arr[static_cast<std::size_t>(i)].num);
+  for (int i = 0; i < 3; i++) {
+    const Json &v = j->arr[static_cast<std::size_t>(i)];
+    if (v.type != Json::Num || !std::isfinite(v.num) ||
+        std::fabs(v.num) > (std::numeric_limits<float>::max)()) return false;
+    out[static_cast<std::size_t>(i)] = static_cast<float>(v.num);
+  }
   return true;
 }
 }
@@ -185,8 +192,11 @@ gltf_bounds_from_json(std::span<const char> text) {
       const Json *attrs = prim.find("attributes");
       const Json *pos = attrs ? attrs->find("POSITION") : nullptr;
       if (pos == nullptr || pos->type != Json::Num) continue;
+      if (!std::isfinite(pos->num) || pos->num < 0 ||
+          std::floor(pos->num) != pos->num ||
+          pos->num >= static_cast<double>(accessors->arr.size()))
+        return model_lib_std::unexpected(GLTFError::BAD_JSON);
       auto idx = static_cast<std::size_t>(pos->num);
-      if (idx >= accessors->arr.size()) return model_lib_std::unexpected(GLTFError::BAD_JSON);
       std::array<float, 3> mn{}, mx{};
       if (!vec3(accessors->arr[idx].find("min"), mn) || !vec3(accessors->arr[idx].find("max"), mx))
         return model_lib_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
@@ -208,7 +218,7 @@ gltf_bounds_from_bytes(std::span<const std::uint8_t> bytes) {
     return gltf_bounds_from_json({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
   };
   if (bytes.size() < 4 || std::memcmp(bytes.data(), "glTF", 4) != 0) {
-    std::size_t first = 0; while (first < bytes.size() && (bytes[first] == ' ' || bytes[first] == '\n')) first++;
+    std::size_t first = 0; while (first < bytes.size() && (bytes[first] == ' ' || bytes[first] == '\n' || bytes[first] == '\r' || bytes[first] == '\t')) first++;
     if (first < bytes.size() && bytes[first] != '{') return model_lib_std::unexpected(GLTFError::BAD_MAGIC);
     return as_text();
   }
