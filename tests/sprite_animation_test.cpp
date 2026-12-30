@@ -55,6 +55,46 @@ int main() {
     e.cleanup = true;
     EntityHelper::cleanup();
   }
+  {
+    // total_frames counts the frames shown: a 3-frame loop never shows a
+    // fourth cell, and it comes back to the start cell every loop.
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    texture_manager::HasAnimation::Params params;
+    params.total_frames = 3;
+    params.frame_dur = 1.f;
+    params.start_position = {2.f, 1.f};
+    auto &anim = e.addComponent<texture_manager::HasAnimation>(params);
+    texture_manager::AnimationUpdateCurrentFrame sys;
+    sys.for_each_with(e, anim, 1.f);
+    sys.for_each_with(e, anim, 1.f);
+    check(anim.cur_frame() == 2 && anim.cur_frame_position.x == 4.f,
+          "third frame of three");
+    sys.for_each_with(e, anim, 1.f);
+    check(anim.cur_frame() == 0 && anim.cur_frame_position.x == 2.f &&
+              anim.cur_frame_position.y == 1.f,
+          "loop wraps to the start frame, no extra cell");
+    sys.for_each_with(e, anim, 1.f);
+    check(anim.cur_frame() == 1, "second loop advances from the start");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+  }
+  {
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    texture_manager::HasAnimation::Params params;
+    params.total_frames = 2;
+    params.frame_dur = 1.f;
+    params.once = true;
+    auto &anim = e.addComponent<texture_manager::HasAnimation>(params);
+    texture_manager::AnimationUpdateCurrentFrame sys;
+    sys.for_each_with(e, anim, 1.f);
+    check(!e.cleanup && anim.cur_frame() == 1, "once shows its last frame");
+    sys.for_each_with(e, anim, 1.f);
+    check(e.cleanup && anim.cur_frame() == 1,
+          "once ends after its last frame, no extra cell");
+    EntityHelper::cleanup();
+  }
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) { printf("FAILURES: %d\n", checks_run - checks_passed); return 1; }
   printf("All checks passed!\n");

@@ -145,6 +145,24 @@ int main() {
     check(first_t.position.x == 0.f && first_t.velocity.x == 10.f &&
               skipped_t.position.x == 8.f,
           "should_skip_entity also skips the other body");
+
+    CollisionTestTransform a, b;
+    b.position = {8.f, 0.f};
+    sys.positional_correction(a, b, vec2{1.f, 0.f}, 0.2f);
+    check(std::abs(a.position.x + 0.1f) < 1e-6f &&
+              std::abs(b.position.x - 8.1f) < 1e-6f,
+          "positional correction splits the actual penetration depth");
+
+    a.position = {0.f, 0.f};
+    b.position = {8.f, 0.f};
+    a.velocity = {10.f, 0.f};
+    b.velocity = {0.f, 10.f};
+    a.collision_config = {.mass = 1.f, .friction = 1.f, .restitution = 0.f};
+    b.collision_config = a.collision_config;
+    sys.resolve_collision(a, b, 1.f);
+    check(std::abs(a.velocity.y - 5.f) < 1e-6f &&
+              std::abs(b.velocity.y - 5.f) < 1e-6f,
+          "friction removes tangential relative velocity");
   }
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
