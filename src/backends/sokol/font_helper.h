@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../developer.h"
+#include "../../graphics_common.h"
 #include "metal_state.h"
 
 namespace afterhours::graphics::metal_detail {
@@ -245,13 +246,6 @@ inline Font load_font_from_file_with_codepoints(const char *file, int *, int,
                                                 int = 0) {
   // fontstash loads full TTF; codepoint filtering not needed
   return load_font_from_file(file);
-}
-
-inline int *remove_duplicate_codepoints(int *, int,
-                                        int *codepointsResultCount) {
-  if (codepointsResultCount)
-    *codepointsResultCount = 0;
-  return nullptr;
 }
 
 inline bool font_same_face(const Font a, const Font b) { return a.id == b.id; }

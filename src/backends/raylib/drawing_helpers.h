@@ -41,9 +41,13 @@ static Texture2D texShapes = {1, 1, 1, 1, 7};
 
 // AI
 inline int CalculateSegments(const float radius) {
+  // Sharp and sub-pixel corners get one segment, not NaN or none.
+  if (!(radius > SMOOTH_CIRCLE_ERROR_RATE))
+    return 1;
   const float th =
       acosf(2 * powf(1 - SMOOTH_CIRCLE_ERROR_RATE / radius, 2) - 1);
-  return (int)(ceilf(2 * PI / th) / 4.0f);
+  const int segments = (int)(ceilf(2 * PI / th) / 4.0f);
+  return segments > 1 ? segments : 1;
 }
 
 inline void DrawCorner(const float x, const float y, const float radius,
@@ -856,8 +860,21 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
   return raylib::LoadRenderTexture(w, h);
 }
 
+inline std::unordered_map<unsigned int, int> &known_texture_filters() {
+  // Leaked on purpose: a global render target can unload after exit-time
+  // static destruction would have destroyed a normal map.
+  static auto &m = *new std::unordered_map<unsigned int, int>;
+  return m;
+}
+
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  raylib::UnloadRenderTexture(rt);
+  if (rt.id != 0) {
+    known_texture_filters().erase(rt.texture.id);
+    if (detail_lowlevel::active_framebuffer_id() == rt.id)
+      detail_lowlevel::active_framebuffer_id() = 0;
+    raylib::UnloadRenderTexture(rt);
+  }
+  rt = graphics::RenderTextureType{};
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
@@ -887,11 +904,6 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
 inline void draw_texture_rec(TextureType tex, RectangleType src,
                              Vector2Type pos, Color tint) {
   raylib::DrawTextureRec(tex, src, pos, tint);
-}
-
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
-  return m;
 }
 
 inline int known_texture_filter(TextureType tex) {
@@ -1085,6 +1097,8 @@ read_texture_rgba(TextureType texture,
 
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
+    // GL reuses the id, so its remembered filter dies with the texture.
+    known_texture_filters().erase(texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1489,7 +1503,10 @@ inline void backend_set_uniform_matrix(int loc, MatrixType m) {
   raylib::rlSetUniformMatrix(loc, m);
 }
 inline std::unordered_map<std::uint32_t, std::pair<int, int>> &fb_sizes() {
-  static std::unordered_map<std::uint32_t, std::pair<int, int>> sizes;
+  // Leaked on purpose: a global render target can unload after exit-time
+  // static destruction would have destroyed a normal map.
+  static auto &sizes =
+      *new std::unordered_map<std::uint32_t, std::pair<int, int>>;
   return sizes;
 }
 inline std::uint32_t backend_load_framebuffer() {
@@ -1498,6 +1515,9 @@ inline std::uint32_t backend_load_framebuffer() {
 inline void backend_unload_framebuffer(std::uint32_t id) {
   if (id)
     raylib::rlUnloadFramebuffer(id);
+  fb_sizes().erase(id);
+  if (active_framebuffer_id() == id)
+    active_framebuffer_id() = 0;
 }
 inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
                                        int attach_type, int level) {

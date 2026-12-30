@@ -631,48 +631,6 @@ load_font_from_file_with_codepoints(const char *file, int *codepoints,
   return font;
 }
 
-// Utility function to remove duplicate codepoints from an array
-// Returns a newly allocated array that must be freed by the caller
-// The result count is written to codepointsResultCount
-inline int *remove_duplicate_codepoints(int *codepoints, int codepointCount,
-                                        int *codepointsResultCount) {
-  if (!codepoints || codepointCount <= 0 || !codepointsResultCount) {
-    if (codepointsResultCount) {
-      *codepointsResultCount = 0;
-    }
-    return nullptr;
-  }
-
-  int codepointsNoDupsCount = codepointCount;
-  int *codepointsNoDups =
-      static_cast<int *>(calloc(codepointCount, sizeof(int)));
-  if (!codepointsNoDups) {
-    log_error("Failed to allocate memory for codepoint deduplication");
-    *codepointsResultCount = 0;
-    return nullptr;
-  }
-
-  memcpy(codepointsNoDups, codepoints, codepointCount * sizeof(int));
-
-  // Remove duplicates
-  for (int i = 0; i < codepointsNoDupsCount; i++) {
-    for (int j = i + 1; j < codepointsNoDupsCount; j++) {
-      if (codepointsNoDups[i] == codepointsNoDups[j]) {
-        for (int k = j; k < codepointsNoDupsCount - 1; k++) {
-          codepointsNoDups[k] = codepointsNoDups[k + 1];
-        }
-        codepointsNoDupsCount--;
-        j--;
-      }
-    }
-  }
-
-  // NOTE: The size of codepointsNoDups is the same as original array but
-  // only required positions are filled (codepointsNoDupsCount)
-  *codepointsResultCount = codepointsNoDupsCount;
-  return codepointsNoDups;
-}
-
 inline bool font_same_face(const raylib::Font a, const raylib::Font b) {
   return a.glyphs == b.glyphs && a.texture.id == b.texture.id;
 }

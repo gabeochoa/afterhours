@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../developer.h"
+#include "../../graphics_common.h"
 #include "../../warn_once.h"
 
 namespace afterhours {
@@ -37,13 +38,6 @@ inline Font load_font_from_memory(const unsigned char *, int, const char *,
   warn_once(0, "@notimplemented load_font_from_memory on the none backend; "
                "returning an empty font");
   return Font();
-}
-
-inline int *remove_duplicate_codepoints(int *, int,
-                                        int *codepointsResultCount) {
-  if (codepointsResultCount)
-    *codepointsResultCount = 0;
-  return nullptr;
 }
 
 inline bool font_same_face(const Font, const Font) { return true; }
