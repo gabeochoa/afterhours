@@ -423,6 +423,7 @@ lighting_zones_test \
 	imm_draw_order_test \
 	paint_order_windows_test \
 	new_widget_position_test \
+	ui_singleton_cleanup_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \
