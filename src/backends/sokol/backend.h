@@ -557,6 +557,7 @@ inline void sokol_cleanup_cb() {
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
+    reset_font_tracking();
   }
   if (g_sgl_ready) {
     sgl_shutdown();
@@ -1605,6 +1606,7 @@ inline void metal_shutdown() {
   if (metal_detail::g_fons_ctx) {
     sfons_destroy(metal_detail::g_fons_ctx);
     metal_detail::g_fons_ctx = nullptr;
+    reset_font_tracking();
   }
   if (metal_detail::g_sgl_ready) {
     sgl_shutdown();
