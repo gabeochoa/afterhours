@@ -8,10 +8,6 @@
 #include <cstdint>
 #include <utility>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
-
 namespace afterhours {
 namespace clipboard {
 
@@ -39,197 +35,39 @@ class MemoryProvider final : public Provider {
 namespace detail {
 inline thread_local Provider *provider = nullptr;
 
+// Backend C clipboard APIs take and return null-terminated strings.
+template <typename Write>
+inline void set_c_text(Write write, std::string_view text) {
+  write(std::string(text).c_str());
+}
+
+template <typename Read> inline std::string get_c_text(Read read) {
+  const char *text = read();
+  return text ? text : "";
+}
+
+template <typename Read> inline bool has_c_text(Read read) {
+  const char *text = read();
+  return text != nullptr && text[0] != '\0';
+}
+} // namespace detail
+} // namespace clipboard
+} // namespace afterhours
+
+// One clipboard API -- detail::set_text / get_text / has_text -- so no caller
+// knows the platform or backend.
 #if defined(AFTER_HOURS_USE_RAYLIB) && defined(__EMSCRIPTEN__)
-
-// writeText may reject in iframes; fallback copy is async, outcome unknown.
-// Reads see cached pastes/own copies; lazy listener misses a first paste.
-#if defined(AFTERHOURS_WEB_SIM)
-void web_clipboard_install();
-void web_clipboard_write(const char *text);
-int web_clipboard_read(char *out, int capacity);
-#else
-inline void web_clipboard_install() {
-  EM_ASM({
-    if (globalThis.__afterhoursClipboard)
-      return;
-    var cache = {text : ''};
-    globalThis.__afterhoursClipboard = cache;
-    window.addEventListener('paste', function(event) {
-      if (event.clipboardData)
-        cache.text = event.clipboardData.getData('text') || '';
-    });
-  });
-}
-
-inline void web_clipboard_write(const char *text) {
-  EM_ASM(
-      {
-        var text = UTF8ToString($0);
-        if (globalThis.__afterhoursClipboard)
-          globalThis.__afterhoursClipboard.text = text;
-        var fallbackCopy = function(t) {
-          try {
-            var ta = document.createElement('textarea');
-            ta.value = t;
-            ta.readOnly = true;
-            ta.style.cssText =
-                'position:fixed;top:0;left:0;width:1px;height:1px;' +
-                'opacity:0;pointer-events:none';
-            document.body.appendChild(ta);
-            var previous = document.activeElement;
-            ta.focus();
-            ta.select();
-            try {
-              ta.setSelectionRange(0, ta.value.length);
-            } catch (e) {}
-            try {
-              document.execCommand('copy');
-            } catch (e) {}
-            document.body.removeChild(ta);
-            var target = (previous && previous !== ta)
-                             ? previous
-                             : document.getElementById('canvas');
-            if (target && target.focus) {
-              try {
-                target.focus();
-              } catch (e) {}
-            }
-          } catch (e) {}
-        };
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            var written = navigator.clipboard.writeText(text);
-            if (written && written.catch)
-              written.catch(function() { fallbackCopy(text); });
-          } else {
-            fallbackCopy(text);
-          }
-        } catch (e) {
-          fallbackCopy(text);
-        }
-      },
-      text);
-}
-
-// Returns UTF-8 byte length; null out sizes it.
-inline int web_clipboard_read(char *out, int capacity) {
-  return EM_ASM_INT(
-      {
-        var cache = globalThis.__afterhoursClipboard;
-        var bytes = new TextEncoder().encode(cache ? cache.text : '');
-        if ($0 && $1 > 0)
-          HEAPU8.set(bytes.subarray(0, Math.min(bytes.length, $1)), $0);
-        return bytes.length;
-      },
-      out, capacity);
-}
-#endif
-
-inline void web_clipboard_ensure_installed() {
-  static const bool installed = [] {
-    web_clipboard_install();
-    return true;
-  }();
-  (void)installed;
-}
-
-inline void set_text(std::string_view text) {
-  web_clipboard_ensure_installed();
-  web_clipboard_write(std::string(text).c_str());
-}
-
-inline std::string get_text() {
-  web_clipboard_ensure_installed();
-  // Retry if a paste lands between sizing and copying.
-  for (int attempt = 0; attempt < 3; attempt++) {
-    const int length = web_clipboard_read(nullptr, 0);
-    if (length <= 0)
-      return "";
-    std::string text(static_cast<std::size_t>(length), '\0');
-    const int copied = web_clipboard_read(text.data(), length);
-    if (copied > length)
-      continue;
-    text.resize(static_cast<std::size_t>(copied < 0 ? 0 : copied));
-    return text;
-  }
-  return "";
-}
-
-inline bool has_text() {
-  web_clipboard_ensure_installed();
-  return web_clipboard_read(nullptr, 0) > 0;
-}
-
+#include "clipboard_emscripten.h"
 #elif defined(AFTER_HOURS_USE_RAYLIB)
-
-// Set the system clipboard to the specified UTF-8 text
-inline void set_text(std::string_view text) {
-  // raylib's SetClipboardText expects a null-terminated C string
-  std::string str(text);
-  raylib::SetClipboardText(str.c_str());
-}
-
-// Get the current clipboard contents as a UTF-8 string
-// Returns empty string if clipboard is empty or doesn't contain text
-inline std::string get_text() {
-  const char *text = raylib::GetClipboardText();
-  if (text == nullptr) {
-    return "";
-  }
-  return std::string(text);
-}
-
-// Check if the clipboard contains text
-inline bool has_text() {
-  const char *text = raylib::GetClipboardText();
-  return text != nullptr && text[0] != '\0';
-}
-
+#include "clipboard_raylib.h"
 #elif defined(AFTER_HOURS_SOKOL)
-
-// Sokol backend — uses sapp clipboard functions.
-// Requires desc.enable_clipboard = true in sapp_desc setup.
-inline void set_text(std::string_view text) {
-  std::string str(text);
-  sapp_set_clipboard_string(str.c_str());
-}
-
-inline std::string get_text() {
-  const char *text = sapp_get_clipboard_string();
-  if (text == nullptr) {
-    return "";
-  }
-  return std::string(text);
-}
-
-inline bool has_text() {
-  const char *text = sapp_get_clipboard_string();
-  return text != nullptr && text[0] != '\0';
-}
-
+#include "clipboard_sokol.h"
 #else
-
-// Fallback implementations when no backend is available
-inline void set_text(std::string_view) {
-  warn_once(0, "@notimplemented clipboard::set_text on this backend "
-               "(no raylib/sokol); text is dropped");
-}
-
-inline std::string get_text() {
-  warn_once(0, "@notimplemented clipboard::get_text on this backend "
-               "(no raylib/sokol); returning empty");
-  return "";
-}
-
-inline bool has_text() {
-  warn_once(0, "@notimplemented clipboard::has_text on this backend "
-               "(no raylib/sokol); returning false");
-  return false;
-}
-
+#include "clipboard_none.h"
 #endif
 
-}
+namespace afterhours {
+namespace clipboard {
 
 class ScopedProvider {
  public:
@@ -256,7 +94,8 @@ inline std::string get_text() {
 }
 
 inline bool has_text() {
-  return detail::provider ? !detail::provider->get_text().empty() : detail::has_text();
+  return detail::provider ? !detail::provider->get_text().empty()
+                          : detail::has_text();
 }
 
 } // namespace clipboard
