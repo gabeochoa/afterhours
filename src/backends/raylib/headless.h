@@ -21,21 +21,14 @@ extern "C" void glFinish(void);
 #endif
 
 #include "../../graphics/platform/headless_gl.h"
-#include "../../graphics_common.h"
-#include "../../logging.h"
+#include "render_target.h"
 
 namespace afterhours::graphics {
 
 /// Headless graphics backend using HeadlessGL for GPU context without a window.
 /// Used for CI/testing and automated screenshot generation.
-struct RaylibHeadless {
+struct RaylibHeadless : RaylibRenderTarget {
   HeadlessGL gl{};
-  RenderTextureType render_texture{};
-  Config config{};
-  bool initialized = false;
-  int logical_w_ = 0;
-  int logical_h_ = 0;
-  int render_scale_ = 1;
   double simulated_time = 0.0;
 
   /// Initialize the headless backend with the given configuration.
@@ -150,34 +143,10 @@ struct RaylibHeadless {
     return (1.0f / static_cast<float>(config.target_fps)) * config.time_scale;
   }
 
-  /// Begin rendering to the render texture.
-  inline void begin_frame() {
-    // Frame begin idempotent; texture begins nest/count.
-    if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
-        render_texture.id != 0)
-      return;
-    ::afterhours::begin_texture_mode(render_texture);
-    if (render_scale_ != 1) {
-      raylib::rlDrawRenderBatchActive();
-      raylib::rlMatrixMode(RL_PROJECTION);
-      raylib::rlLoadIdentity();
-      raylib::rlOrtho(0, logical_w_, logical_h_, 0, 0.0, 1.0);
-      raylib::rlMatrixMode(RL_MODELVIEW);
-      raylib::rlLoadIdentity();
-    }
-  }
-
-  /// End rendering to the render texture.
   inline void end_frame() {
-    while (!::afterhours::texture_mode_stack().empty())
-      ::afterhours::end_texture_mode();
-    if (detail_lowlevel::active_framebuffer_id() != 0)
-      ::afterhours::end_texture_mode();
+    RaylibRenderTarget::end_frame();
     simulated_time += static_cast<double>(get_delta_time());
   }
-
-  /// Clear the background with the specified color.
-  inline void clear(raylib::Color color) { raylib::ClearBackground(color); }
 
   /// Capture the current frame and export it to a PNG file.
   /// Uses glFlush/glFinish to ensure GPU operations complete before capture.
@@ -197,42 +166,7 @@ struct RaylibHeadless {
     glFlush();
     glFinish();
 
-    // Get image from texture
-    raylib::Image img = raylib::LoadImageFromTexture(render_texture.texture);
-    if (img.data == nullptr) { // readback failed (invalid/unloaded texture)
-      log_error("capture_frame: texture readback returned a null image "
-                "(invalid/unloaded render texture)");
-      return false;
-    }
-    raylib::ImageFlipVertical(&img);
-
-    bool success = raylib::ExportImage(img, path.string().c_str());
-
-    raylib::UnloadImage(img);
-    return success;
-  }
-
-  /// Get a reference to the underlying render texture.
-  inline RenderTextureType &get_render_texture() { return render_texture; }
-
-  inline bool resize_render_target(int logical_w, int logical_h, int scale) {
-    if (!initialized || logical_w <= 0 || logical_h <= 0)
-      return false;
-    const int new_scale = scale <= 0 ? render_scale_ : scale;
-    if (logical_w == logical_w_ && logical_h == logical_h_ &&
-        new_scale == render_scale_)
-      return true;
-    RenderTextureType replacement =
-        raylib::LoadRenderTexture(logical_w * new_scale, logical_h * new_scale);
-    if (replacement.id == 0)
-      return false;
-    raylib::UnloadRenderTexture(render_texture);
-    render_texture = replacement;
-    logical_w_ = logical_w;
-    logical_h_ = logical_h;
-    render_scale_ = new_scale;
-    graphics::render_scale() = new_scale;
-    return true;
+    return RaylibRenderTarget::capture_frame(path);
   }
 };
 

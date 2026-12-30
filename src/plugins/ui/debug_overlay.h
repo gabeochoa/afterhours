@@ -3,6 +3,7 @@
 #include "../../drawing_helpers.h"
 #include "../color.h"
 #include "../input_system.h"
+#include "debug_toggle.h"
 #include "rendering.h"
 #include "systems.h"
 #include "ui_core_components.h"
@@ -25,34 +26,18 @@ constexpr Color NOWRAP_BORDER = {255, 165, 0, 180};    // Orange for NoWrap
 /// - Orange border for NoWrap components
 /// - Red highlights for overflow situations
 template <typename InputAction>
-struct LayoutDebugOverlay : SystemWithUIContext<> {
-  InputAction toggle_action;
-  bool enabled = false;
-  float enableCooldown = 0.f;
-  float enableCooldownReset = 0.2f;
-
+struct LayoutDebugOverlay : SystemWithUIContext<>, DebugToggle<InputAction> {
   UIContext<InputAction> *context;
 
-  LayoutDebugOverlay(InputAction toggle_kp) : toggle_action(toggle_kp) {
+  LayoutDebugOverlay(InputAction toggle_kp)
+      : DebugToggle<InputAction>{toggle_kp} {
     this->include_derived_children = true;
   }
 
   virtual ~LayoutDebugOverlay() {}
 
   virtual bool should_run(float dt) override {
-    enableCooldown -= dt;
-
-    if (enableCooldown < 0) {
-      enableCooldown = enableCooldownReset;
-      input::PossibleInputCollector inpc = input::get_input_collector();
-      for (auto &actions_done : inpc.inputs()) {
-        if (static_cast<InputAction>(actions_done.action) == toggle_action) {
-          enabled = !enabled;
-          break;
-        }
-      }
-    }
-    return enabled;
+    return this->update_toggle(dt);
   }
 
   virtual void once(float) override {

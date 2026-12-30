@@ -28,6 +28,7 @@
 #include "../input_system.h"
 #include "../texture_manager.h"
 #include "components.h"
+#include "debug_toggle.h"
 #include "context.h"
 #include "fmt/format.h"
 #include "render_primitives.h"
@@ -1670,12 +1671,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
 }
 
 template <typename InputAction>
-struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot> {
-  InputAction toggle_action;
-  bool enabled = false;
-  float enableCooldown = 0.f;
-  float enableCooldownReset = 0.2f;
-
+struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot>,
+                                    DebugToggle<InputAction> {
   UIContext<InputAction> *context;
 
   int level = 0;
@@ -1688,7 +1685,8 @@ struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot> {
 
   float fontSize = 20.0f;
 
-  RenderDebugAutoLayoutRoots(InputAction toggle_kp) : toggle_action(toggle_kp) {
+  RenderDebugAutoLayoutRoots(InputAction toggle_kp)
+      : DebugToggle<InputAction>{toggle_kp} {
     this->include_derived_children = true;
   }
 
@@ -1700,19 +1698,7 @@ struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot> {
       return false;
     }
 
-    enableCooldown -= dt;
-
-    if (enableCooldown < 0) {
-      enableCooldown = enableCooldownReset;
-      input::PossibleInputCollector inpc = input::get_input_collector();
-      for (auto &actions_done : inpc.inputs()) {
-        if (static_cast<InputAction>(actions_done.action) == toggle_action) {
-          enabled = !enabled;
-          break;
-        }
-      }
-    }
-    return enabled;
+    return this->update_toggle(dt);
   }
 
   virtual void once(float) override {
@@ -1887,6 +1873,100 @@ void for_each_glow_layer(const Glow &glow, RectangleType draw_rect,
   }
 }
 
+// Shadows and bevels follow suit: one schedule, and each renderer brings the
+// sink.
+template <typename Fn>
+void for_each_shadow_layer(const Shadow &shadow, RectangleType draw_rect,
+                           float effective_opacity, Fn &&fn) {
+  Color base = shadow.color;
+  if (effective_opacity < 1.0f)
+    base.a = static_cast<unsigned char>(base.a * effective_opacity);
+  draw_rect.x += shadow.offset_x;
+  draw_rect.y += shadow.offset_y;
+  if (shadow.style == ShadowStyle::Hard) {
+    fn(draw_rect, base);
+    return;
+  }
+  const int layers =
+      std::max(3, std::min(static_cast<int>(shadow.blur_radius / 2.0f), 8));
+  for (int i = layers; i >= 0; --i) {
+    const float spread = shadow.blur_radius *
+                         (static_cast<float>(i) / static_cast<float>(layers));
+    const float fall =
+        1.0f - (static_cast<float>(i) / static_cast<float>(layers + 1));
+    Color layer = base;
+    layer.a = static_cast<unsigned char>(static_cast<float>(base.a) * fall *
+                                         (1.0f / static_cast<float>(layers)));
+    fn(RectangleType{draw_rect.x - spread * 0.5f, draw_rect.y - spread * 0.5f,
+                     draw_rect.width + spread, draw_rect.height + spread},
+       layer);
+  }
+}
+
+template <typename Fn>
+void for_each_bevel_edge(const Entity &entity, RectangleType draw_rect,
+                         float effective_opacity, Fn &&fn) {
+  if (!entity.has<HasBevelBorder>())
+    return;
+  const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
+  if (!bevel.has_bevel())
+    return;
+
+  Color light = bevel.light_color;
+  Color dark = bevel.dark_color;
+  Color fill = entity.has<HasColor>() ? entity.get<HasColor>().color()
+                                      : colors::UI_WHITE;
+  if (effective_opacity < 1.0f)
+    for (Color *color : {&light, &dark, &fill})
+      *color = colors::opacity_pct(*color, effective_opacity);
+
+  const int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const float x = draw_rect.x + static_cast<float>(i);
+    const float y = draw_rect.y + static_cast<float>(i);
+    const float w = draw_rect.width - static_cast<float>(i) * 2.0f;
+    const float h = draw_rect.height - static_cast<float>(i) * 2.0f;
+    if (w <= 0.0f || h <= 0.0f)
+      break;
+    fn(RectangleType{x, y, w, 1.0f},
+       bevel.style == BevelStyle::Raised ? light : dark);
+    fn(RectangleType{x, y, 1.0f, h},
+       bevel.style == BevelStyle::Raised ? light : dark);
+    fn(RectangleType{x, y + h - 1.0f, w, 1.0f},
+       bevel.style == BevelStyle::Raised ? dark : light);
+    fn(RectangleType{x + w - 1.0f, y, 1.0f, h},
+       bevel.style == BevelStyle::Raised ? dark : light);
+    light = colors::lighten(fill, 0.35f);
+    dark = colors::darken(fill, 0.35f);
+  }
+}
+
+struct ProgressRing {
+  Vector2Type center;
+  float inner;
+  float outer;
+  int segments;
+  Color track;
+  Color fill;
+};
+
+inline ProgressRing progress_ring_for(const HasCircularProgressState &state,
+                                      RectangleType draw_rect,
+                                      float effective_opacity) {
+  const float outer = std::min(draw_rect.width, draw_rect.height) / 2.0f;
+  ProgressRing ring{.center = rect::center(draw_rect),
+                    .inner = std::max(0.0f, outer - state.thickness),
+                    .outer = outer,
+                    .segments = std::max(32, static_cast<int>(outer * 0.5f)),
+                    .track = state.track_color,
+                    .fill = state.fill_color};
+  if (effective_opacity < 1.0f) {
+    ring.track = colors::opacity_pct(ring.track, effective_opacity);
+    ring.fill = colors::opacity_pct(ring.fill, effective_opacity);
+  }
+  return ring;
+}
+
 inline void draw_radial_glow(Vector2Type center, float radius_x,
                              float radius_y, Color color, int rings = 10) {
   if (radius_x <= 0.f || radius_y <= 0.f || color.a == 0)
@@ -1908,81 +1988,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     this->include_derived_children = true;
   }
 
-  void render_shadow(const Entity &entity, RectangleType draw_rect,
-                     const std::bitset<4> &corner_settings,
-                     float effective_opacity, float roundness = 0.5f,
-                     int segments = 8) {
-    if (!entity.has<HasShadow>())
-      return;
-
-    const Shadow &shadow = entity.get<HasShadow>().shadow;
-    Color shadow_color = shadow.color;
-    if (effective_opacity < 1.0f) {
-      shadow_color.a =
-          static_cast<unsigned char>(shadow_color.a * effective_opacity);
-    }
-
-    if (shadow.style == ShadowStyle::Hard) {
-      // Hard shadow: single offset rectangle
-      RectangleType shadow_rect = {draw_rect.x + shadow.offset_x,
-                                   draw_rect.y + shadow.offset_y,
-                                   draw_rect.width, draw_rect.height};
-      if (corner_settings.any()) {
-        draw_rectangle_rounded(shadow_rect, roundness, segments, shadow_color,
-                               corner_settings);
-      } else {
-        draw_rectangle(shadow_rect, shadow_color);
-      }
-    } else {
-      // Soft shadow: layered rectangles for blur effect
-      int layers = static_cast<int>(shadow.blur_radius / 2.0f);
-      layers = std::max(3, std::min(layers, 8)); // Clamp between 3-8 layers
-
-      for (int i = layers; i >= 0; --i) {
-        float spread = shadow.blur_radius *
-                       (static_cast<float>(i) / static_cast<float>(layers));
-        float alpha_factor =
-            1.0f - (static_cast<float>(i) / static_cast<float>(layers + 1));
-
-        RectangleType shadow_rect = {
-            draw_rect.x + shadow.offset_x - spread * 0.5f,
-            draw_rect.y + shadow.offset_y - spread * 0.5f,
-            draw_rect.width + spread, draw_rect.height + spread};
-
-        Color layer_color = shadow_color;
-        layer_color.a = static_cast<unsigned char>(
-            static_cast<float>(shadow_color.a) * alpha_factor *
-            (1.0f / static_cast<float>(layers)));
-
-        if (corner_settings.any()) {
-          draw_rectangle_rounded(shadow_rect, roundness, segments, layer_color,
-                                 corner_settings);
-        } else {
-          draw_rectangle(shadow_rect, layer_color);
-        }
-      }
-    }
-  }
-
-  // Rotation is already applied by render_me's push_rotation.
-  void render_glow(const Entity &entity, RectangleType draw_rect,
-                   const std::bitset<4> &corner_settings,
-                   float effective_opacity, float roundness = 0.5f,
-                   int segments = 8) {
-    if (!entity.has<HasGlow>())
-      return;
-    for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
-                        effective_opacity,
-                        [&](RectangleType rect, Color layer) {
-                          if (corner_settings.any()) {
-                            draw_rectangle_rounded(rect, roundness, segments,
-                                                   layer, corner_settings);
-                          } else {
-                            draw_rectangle(rect, layer);
-                          }
-                        });
-  }
-
   void render_nine_slice(const Entity &entity, RectangleType draw_rect,
                          float effective_opacity) {
     if (!entity.has<HasNineSliceBorder>())
@@ -1998,110 +2003,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     draw_texture_npatch(nine_slice.texture, draw_rect, nine_slice.left,
                         nine_slice.top, nine_slice.right, nine_slice.bottom,
                         tint);
-  }
-
-  void render_circular_progress(const Entity &entity, RectangleType draw_rect,
-                                float effective_opacity) {
-    if (!entity.has<HasCircularProgressState>()) {
-      return;
-    }
-
-    const HasCircularProgressState &state =
-        entity.get<HasCircularProgressState>();
-
-    // Calculate center and radius from the draw_rect
-    const float centerX = rect::center(draw_rect).x;
-    const float centerY = rect::center(draw_rect).y;
-    float outerRadius = std::min(draw_rect.width, draw_rect.height) / 2.0f;
-    float innerRadius = outerRadius - state.thickness;
-    if (innerRadius < 0.0f)
-      innerRadius = 0.0f;
-
-    // Apply opacity to colors
-    Color track_color = state.track_color;
-    Color fill_color = state.fill_color;
-    if (effective_opacity < 1.0f) {
-      track_color = colors::opacity_pct(track_color, effective_opacity);
-      fill_color = colors::opacity_pct(fill_color, effective_opacity);
-    }
-
-    // Calculate segments based on radius for smoothness
-    int segments = std::max(32, static_cast<int>(outerRadius * 0.5f));
-
-    // Draw background track (full circle)
-    draw_ring(centerX, centerY, innerRadius, outerRadius, segments,
-              track_color);
-
-    // Draw progress fill (arc from start_angle)
-    if (state.value > 0.001f) {
-      float end_angle = state.start_angle + (state.value * 360.0f);
-      draw_ring_segment(centerX, centerY, innerRadius, outerRadius,
-                        state.start_angle, end_angle, segments, fill_color);
-    }
-  }
-
-  void render_bevel(const Entity &entity, RectangleType draw_rect,
-                    float effective_opacity) {
-    if (!entity.has<HasBevelBorder>())
-      return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      draw_rectangle(top, top_left);
-      draw_rectangle(left, top_left);
-      draw_rectangle(bottom, bottom_right);
-      draw_rectangle(right, bottom_right);
-    }
   }
 
   void render_me(UIContext<InputAction> &context, FontManager &font_manager,
@@ -2136,11 +2037,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     float centerY = rot_center.y;
     push_rotation(centerX, centerY, rotation);
 
-    // Draw shadow first (behind the element)
-    render_shadow(entity, draw_rect, corner_settings, effective_opacity,
-                  roundness, segments);
-    render_glow(entity, draw_rect, corner_settings, effective_opacity,
-                roundness, segments);
+    const auto paint = [&](RectangleType rect, Color color) {
+      if (corner_settings.any())
+        draw_rectangle_rounded(rect, roundness, segments, color,
+                               corner_settings);
+      else
+        draw_rectangle(rect, color);
+    };
+    if (entity.has<HasShadow>())
+      for_each_shadow_layer(entity.get<HasShadow>().shadow, draw_rect,
+                            effective_opacity, paint);
+    if (entity.has<HasGlow>())
+      for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
+                          effective_opacity, paint);
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
@@ -2197,11 +2106,22 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       render_nine_slice(entity, draw_rect, effective_opacity);
     }
 
-    render_bevel(entity, draw_rect, effective_opacity);
+    for_each_bevel_edge(entity, draw_rect, effective_opacity,
+                        [](RectangleType rect, Color color) {
+                          draw_rectangle(rect, color);
+                        });
 
-    // Render circular progress if present (uses ring primitives instead of
-    // rectangles)
-    render_circular_progress(entity, draw_rect, effective_opacity);
+    if (entity.has<HasCircularProgressState>()) {
+      const auto &state = entity.get<HasCircularProgressState>();
+      const auto ring = progress_ring_for(state, draw_rect, effective_opacity);
+      draw_ring(ring.center.x, ring.center.y, ring.inner, ring.outer,
+                ring.segments, ring.track);
+      if (state.value > 0.001f)
+        draw_ring_segment(ring.center.x, ring.center.y, ring.inner, ring.outer,
+                          state.start_angle,
+                          state.start_angle + state.value * 360.0f,
+                          ring.segments, ring.fill);
+    }
 
     if (entity.has<HasBorder>()) {
       Border border = entity.template get<HasBorder>().border;
@@ -2665,92 +2585,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     this->include_derived_children = true;
   }
 
-  void collect_shadow(RenderCommandBuffer &buffer, const Entity &entity,
-                      RectangleType draw_rect,
-                      const std::bitset<4> &corner_settings,
-                      float effective_opacity, int layer,
-                      float roundness = 0.5f, int segments = 8,
-                      float rotation = 0.f, Vector2Type rot_center = {}) {
-    if (!entity.has<HasShadow>())
-      return;
-
-    const Shadow &shadow = entity.get<HasShadow>().shadow;
-    Color shadow_color = shadow.color;
-    if (effective_opacity < 1.0f) {
-      shadow_color.a =
-          static_cast<unsigned char>(shadow_color.a * effective_opacity);
-    }
-
-    if (shadow.style == ShadowStyle::Hard) {
-      RectangleType shadow_rect = {draw_rect.x + shadow.offset_x,
-                                   draw_rect.y + shadow.offset_y,
-                                   draw_rect.width, draw_rect.height};
-      if (corner_settings.any()) {
-        buffer.add_rounded_rectangle(shadow_rect, shadow_color, roundness,
-                                     segments, corner_settings, layer,
-                                     entity.id, rotation, rot_center.x,
-                                     rot_center.y);
-      } else {
-        buffer.add_rectangle(shadow_rect, shadow_color, layer, entity.id,
-                             rotation, rot_center.x, rot_center.y);
-      }
-    } else {
-      int layers = static_cast<int>(shadow.blur_radius / 2.0f);
-      layers = std::max(3, std::min(layers, 8));
-
-      for (int i = layers; i >= 0; --i) {
-        float spread = shadow.blur_radius *
-                       (static_cast<float>(i) / static_cast<float>(layers));
-        float alpha_factor =
-            1.0f - (static_cast<float>(i) / static_cast<float>(layers + 1));
-
-        RectangleType shadow_rect = {
-            draw_rect.x + shadow.offset_x - spread * 0.5f,
-            draw_rect.y + shadow.offset_y - spread * 0.5f,
-            draw_rect.width + spread, draw_rect.height + spread};
-
-        Color layer_color = shadow_color;
-        layer_color.a = static_cast<unsigned char>(
-            static_cast<float>(shadow_color.a) * alpha_factor *
-            (1.0f / static_cast<float>(layers)));
-
-        if (corner_settings.any()) {
-          buffer.add_rounded_rectangle(shadow_rect, layer_color, roundness,
-                                       segments, corner_settings, layer,
-                                       entity.id, rotation, rot_center.x,
-                                       rot_center.y);
-        } else {
-          buffer.add_rectangle(shadow_rect, layer_color, layer, entity.id,
-                               rotation, rot_center.x, rot_center.y);
-        }
-      }
-    }
-  }
-
-  void collect_glow(RenderCommandBuffer &buffer, const Entity &entity,
-                    RectangleType draw_rect,
-                    const std::bitset<4> &corner_settings,
-                    float effective_opacity, int layer,
-                    float roundness = 0.5f, int segments = 8,
-                    float rotation = 0.f, Vector2Type rot_center = {}) {
-    if (!entity.has<HasGlow>())
-      return;
-    for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
-                        effective_opacity,
-                        [&](RectangleType rect, Color lc) {
-                          if (corner_settings.any()) {
-                            buffer.add_rounded_rectangle(
-                                rect, lc, roundness, segments, corner_settings,
-                                layer, entity.id, rotation, rot_center.x,
-                                rot_center.y);
-                          } else {
-                            buffer.add_rectangle(rect, lc, layer, entity.id,
-                                                 rotation, rot_center.x,
-                                                 rot_center.y);
-                          }
-                        });
-  }
-
   void collect_nine_slice(RenderCommandBuffer &buffer, const Entity &entity,
                           RectangleType draw_rect, float effective_opacity,
                           int layer, float rotation = 0.f,
@@ -2769,118 +2603,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                           nine_slice.top, nine_slice.right, nine_slice.bottom,
                           tint, layer, entity.id, rotation, rot_center.x,
                           rot_center.y);
-  }
-
-  void collect_circular_progress(RenderCommandBuffer &buffer,
-                                 const Entity &entity, RectangleType draw_rect,
-                                 float effective_opacity, int layer,
-                                 float rotation = 0.f) {
-    if (!entity.has<HasCircularProgressState>()) {
-      return;
-    }
-
-    const HasCircularProgressState &state =
-        entity.get<HasCircularProgressState>();
-
-    const float centerX = rect::center(draw_rect).x;
-    const float centerY = rect::center(draw_rect).y;
-    float outerRadius = std::min(draw_rect.width, draw_rect.height) / 2.0f;
-    float innerRadius = outerRadius - state.thickness;
-    if (innerRadius < 0.0f)
-      innerRadius = 0.0f;
-
-    Color track_color = state.track_color;
-    Color fill_color = state.fill_color;
-    if (effective_opacity < 1.0f) {
-      track_color = colors::opacity_pct(track_color, effective_opacity);
-      fill_color = colors::opacity_pct(fill_color, effective_opacity);
-    }
-
-    int segments = std::max(32, static_cast<int>(outerRadius * 0.5f));
-
-    // Background track
-    buffer.add_ring(centerX, centerY, innerRadius, outerRadius, segments,
-                    track_color, layer, entity.id);
-
-    // Progress fill. The track is rotation-invariant; the segment only
-    // needs its angles moved.
-    if (state.value > 0.001f) {
-      float start_angle = state.start_angle + rotation;
-      float end_angle = start_angle + (state.value * 360.0f);
-      buffer.add_ring_segment(centerX, centerY, innerRadius, outerRadius,
-                              start_angle, end_angle, segments,
-                              fill_color, layer, entity.id);
-    }
-  }
-
-  void collect_bevel(RenderCommandBuffer &buffer, const Entity &entity,
-                     RectangleType draw_rect, float effective_opacity,
-                     int layer, float rotation = 0.f,
-                     Vector2Type rot_center = {}) {
-    if (!entity.has<HasBevelBorder>())
-      return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      buffer.add_rectangle(top, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(left, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(bottom, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(right, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-    }
   }
 
   void collect_me(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -2913,13 +2635,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                        ? entity.get<HasRoundedCorners>().segments
                        : 8;
 
-    // Shadow first
-    collect_shadow(buffer, entity, draw_rect, corner_settings,
-                   effective_opacity, layer, roundness, segments, rotation,
-                   world.rot_center);
-    collect_glow(buffer, entity, draw_rect, corner_settings,
-                 effective_opacity, layer, roundness, segments, rotation,
-                 world.rot_center);
+    const auto paint = [&](RectangleType rect, Color color) {
+      if (corner_settings.any())
+        buffer.add_rounded_rectangle(rect, color, roundness, segments,
+                                     corner_settings, layer, entity.id,
+                                     rotation, world_center_x, world_center_y);
+      else
+        buffer.add_rectangle(rect, color, layer, entity.id, rotation,
+                             world_center_x, world_center_y);
+    };
+    if (entity.has<HasShadow>())
+      for_each_shadow_layer(entity.get<HasShadow>().shadow, draw_rect,
+                            effective_opacity, paint);
+    if (entity.has<HasGlow>())
+      for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
+                          effective_opacity, paint);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -2983,13 +2713,25 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                          rotation, world.rot_center);
     }
 
-    // Bevel border
-    collect_bevel(buffer, entity, draw_rect, effective_opacity, layer,
-                  rotation, world.rot_center);
+    for_each_bevel_edge(entity, draw_rect, effective_opacity,
+                        [&](RectangleType rect, Color color) {
+                          buffer.add_rectangle(rect, color, layer, entity.id,
+                                               rotation, world_center_x,
+                                               world_center_y);
+                        });
 
-    // Circular progress
-    collect_circular_progress(buffer, entity, draw_rect, effective_opacity,
-                              layer, rotation);
+    if (entity.has<HasCircularProgressState>()) {
+      const auto &state = entity.get<HasCircularProgressState>();
+      const auto ring = progress_ring_for(state, draw_rect, effective_opacity);
+      buffer.add_ring(ring.center.x, ring.center.y, ring.inner, ring.outer,
+                      ring.segments, ring.track, layer, entity.id);
+      // The track looks the same at any rotation; the fill moves with it.
+      const float start = state.start_angle + rotation;
+      if (state.value > 0.001f)
+        buffer.add_ring_segment(ring.center.x, ring.center.y, ring.inner,
+                                ring.outer, start, start + state.value * 360.0f,
+                                ring.segments, ring.fill, layer, entity.id);
+    }
 
     // Border
     if (entity.has<HasBorder>()) {
