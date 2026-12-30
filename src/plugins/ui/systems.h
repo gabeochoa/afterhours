@@ -340,7 +340,7 @@ struct ClearUIComponentChildren : System<UIComponent> {
 /// Returns the element's rect with translate offsets applied (the actual
 /// on-screen position). Use this instead of cmp.rect() when you need the
 /// final rendered position including with_translate() offsets.
-static RectangleType get_final_rect(const Entity &entity,
+inline RectangleType get_final_rect(const Entity &entity,
                                     const UIComponent &cmp) {
   RectangleType r = cmp.rect();
   if (entity.has<HasUIModifiers>()) {
@@ -349,7 +349,7 @@ static RectangleType get_final_rect(const Entity &entity,
   return r;
 }
 
-static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
+inline void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
                                         size_t tab = 0) {
   for (size_t i = 0; i < tab; i++)
     std::cout << "  ";
