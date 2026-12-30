@@ -1397,7 +1397,8 @@ static inline bool draw_text_in_rect(
     const Font font = fm.get_active_font();
     const float spacing = 1.f + letter_spacing;
     draw_access_underline(render_text, underline_index, underline_length,
-                          sizing.x, sizing.y, sizing.height, color,
+                          sizing.x, sizing.y,
+                          measure_text(font, render_text.c_str(), sizing.height, spacing).y, color,
                           [&](const char *str) {
                             return measure_text(font, str, sizing.height,
                                                 spacing)
@@ -2305,6 +2306,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 #endif
     }
 
+    if (entity.has<HasBlur>() && entity.get<HasBlur>().radius > 0.f)
+      blur_requests().push_back({draw_rect, entity.get<HasBlur>().radius});
+
     if (entity.has<texture_manager::HasTexture>()) {
       const texture_manager::HasTexture &texture =
           entity.get<texture_manager::HasTexture>();
@@ -2397,7 +2401,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
-                       HasCircularProgressState, HasScrollView>() ||
+                       HasCircularProgressState, HasScrollView, HasBlur>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
                           entity.get<HasShader>().shader->id != 0;
@@ -3265,7 +3269,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
-                       HasCircularProgressState, HasScrollView>() ||
+                       HasCircularProgressState, HasScrollView, HasBlur>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
       if (shaded)

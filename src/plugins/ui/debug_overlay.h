@@ -119,9 +119,9 @@ struct LayoutDebugOverlay : SystemWithUIContext<>, DebugToggle<InputAction> {
         continue;
 
       Rectangle child_rect = child.rect();
-      bool overflows_x =
+      bool overflows_x = child_rect.x < rect.x - 1.f ||
           (child_rect.x + child_rect.width) > (rect.x + rect.width + 1.f);
-      bool overflows_y =
+      bool overflows_y = child_rect.y < rect.y - 1.f ||
           (child_rect.y + child_rect.height) > (rect.y + rect.height + 1.f);
       if (overflows_x || overflows_y) {
         has_overflow = true;

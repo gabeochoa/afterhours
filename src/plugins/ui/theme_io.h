@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <limits>
 #include <optional>
 #include <sstream>
@@ -299,6 +300,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
 
 inline std::string to_string(const Theme &theme) {
   std::ostringstream out;
+  out << std::setprecision(std::numeric_limits<float>::max_digits10);
   out << "# afterhours theme\n\n";
 
   for (Theme::Usage usage : magic_enum::enum_values<Theme::Usage>()) {
@@ -365,10 +367,9 @@ inline std::optional<Theme> load(const std::filesystem::path &path,
 /// Writes ThemeDefaults, which BeginUIContextManager copies into every context
 /// each frame, so a reload lands on the next frame with nothing else to wire.
 ///
-/// Unlike load(), the file here is authoritative: it is read onto a default
-/// Theme, so deleting a line restores that property's default rather than
-/// leaving the last value stuck. The file this seeds is complete, so that only
-/// comes up if you delete lines yourself.
+/// Unlike load(), the file here is authoritative for what it covers, so
+/// deleting a line restores that property's default rather than leaving the
+/// last value stuck. What the file cannot say keeps the app's value.
 struct HotReloadTheme : System<> {
   std::filesystem::path path;
   float poll_seconds;
@@ -409,7 +410,22 @@ struct HotReloadTheme : System<> {
     if (!text)
       return;
 
-    Theme fresh;
+    // Start from the app's theme and reset only what the file covers:
+    // deleting a line restores that property's default, while fonts, text
+    // inset, corner radius and the rest of what the file cannot say stay.
+    Theme fresh = imm::ThemeDefaults::get().app_default;
+    const Theme defaults;
+    for (Theme::Usage usage : magic_enum::enum_values<Theme::Usage>())
+      if (Theme::is_valid(usage))
+        fresh.set_color(usage, defaults.color_ref(usage));
+    for (const auto &[name, member, lo, hi] : float_fields) {
+      (void)name;
+      (void)lo;
+      (void)hi;
+      fresh.*member = defaults.*member;
+    }
+    fresh.click_activation_mode = defaults.click_activation_mode;
+    fresh.highlight_mode = defaults.highlight_mode;
     const ApplyResult result = read_into(*text, fresh);
     // ponytail: catches the common case of reading while an editor is
     // mid-write (file momentarily empty). A partially-flushed file that still
@@ -420,7 +436,9 @@ struct HotReloadTheme : System<> {
                path.string());
       return;
     }
-    imm::ThemeDefaults::get().theme = fresh;
+    // set_theme, not theme=: begin_frame restores app_default, so writing
+    // only the frame slot made a reload last exactly one frame.
+    imm::ThemeDefaults::get().set_theme(fresh);
   }
 };
 
