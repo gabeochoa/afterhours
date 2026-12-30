@@ -391,7 +391,8 @@ lighting_zones_test \
 	label_clear_test \
 	div_label_align_test \
 	hit_priority_test \
-	ui_sound_binding_test \
+	ui_lifecycle_test \
+	ui_lifecycle_setup_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \
@@ -645,6 +646,7 @@ RAYLIB_TESTS := \
 	render_order_test \
 	setup_test \
 	post_build_test \
+	ui_lifecycle_setup_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
@@ -770,6 +772,7 @@ $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
 # Exceptions. A rule with prerequisites and no recipe adds to the pattern rule
 # above instead of replacing it.
 $(OUT)/access_key_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/ui_lifecycle_setup_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
