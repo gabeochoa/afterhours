@@ -118,7 +118,7 @@ struct Effect {
     if (this == &other)
       return *this;
     auto &r = registry();
-    std::erase(r, &other);
+    const bool registered = std::erase(r, &other) > 0;
     std::erase(r, this);
     if (shader.id != 0)
       graphics::unload_shader(shader);
@@ -138,7 +138,8 @@ struct Effect {
     other.upload_count = 0;
     other.loaded = false;
     other.shader = graphics::ShaderType{};
-    r.push_back(this);
+    if (registered)
+      r.push_back(this);
     return *this;
   }
 
@@ -430,11 +431,11 @@ struct BlurPass {
   }
 
   static RectangleType clamp_to(RectangleType rect, float fw, float fh) {
-    rect.x = std::clamp(rect.x, 0.f, fw);
-    rect.y = std::clamp(rect.y, 0.f, fh);
-    rect.width = std::min(rect.width, fw - rect.x);
-    rect.height = std::min(rect.height, fh - rect.y);
-    return rect;
+    const float x0 = std::clamp(rect.x, 0.f, fw);
+    const float y0 = std::clamp(rect.y, 0.f, fh);
+    const float x1 = std::clamp(rect.x + rect.width, 0.f, fw);
+    const float y1 = std::clamp(rect.y + rect.height, 0.f, fh);
+    return {x0, y0, std::max(0.f, x1 - x0), std::max(0.f, y1 - y0)};
   }
 
   void blur_a(float radius) {
@@ -473,6 +474,8 @@ struct BlurPass {
     const float fw = texture_width(frame);
     const float fh = texture_height(frame);
     rect = clamp_to(rect, fw, fh);
+    if (rect.width <= 0.f || rect.height <= 0.f)
+      return;
     end_texture_mode();
     ensure(static_cast<int>(rect.width / 2.f), static_cast<int>(rect.height / 2.f));
     const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
@@ -518,6 +521,8 @@ struct BlurPass {
     if (!usable(effect, radius, rect) || pixel_scale <= 0.f)
       return;
     rect = clamp_to(rect, screen_px.x / pixel_scale, screen_px.y / pixel_scale);
+    if (rect.width <= 0.f || rect.height <= 0.f)
+      return;
     const RectangleType src{rect.x * pixel_scale, screen_px.y - (rect.y + rect.height) * pixel_scale,
                             rect.width * pixel_scale, rect.height * pixel_scale};
     ensure(static_cast<int>(src.width / 2.f), static_cast<int>(src.height / 2.f));

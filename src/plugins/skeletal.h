@@ -2,6 +2,7 @@
 
 #include "math3d.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -70,12 +71,12 @@ struct Clip {
 };
 
 namespace detail {
-inline void segment(const std::vector<float> &times, float t, std::size_t &i,
-                    float &f) {
+inline void segment(const std::vector<float> &times, std::size_t keys,
+                    float t, std::size_t &i, float &f) {
   i = 0; f = 0.f;
-  if (times.size() < 2 || t <= times.front()) return;
-  if (t >= times.back()) { i = times.size() - 2; f = 1.f; return; }
-  while (i + 2 < times.size() && times[i + 1] <= t) i++;
+  if (keys < 2 || t <= times.front()) return;
+  if (t >= times[keys - 1]) { i = keys - 2; f = 1.f; return; }
+  while (i + 2 < keys && times[i + 1] <= t) i++;
   float span = times[i + 1] - times[i];
   f = span > 0.f ? (t - times[i]) / span : 0.f;
 }
@@ -86,9 +87,10 @@ inline Quat interpolate(Quat a, Quat b, float f) { return slerp(a, b, f); }
 template <typename T>
 inline T sample(const Track<T> &tr, float t, T fallback) {
   if (tr.values.empty()) return fallback;
-  if (tr.values.size() == 1) return tr.values[0];
+  const std::size_t keys = std::min(tr.times.size(), tr.values.size());
+  if (keys < 2) return tr.values[0];
   std::size_t i; float f;
-  detail::segment(tr.times, t, i, f);
+  detail::segment(tr.times, keys, t, i, f);
   return detail::interpolate(tr.values[i], tr.values[i + 1], f);
 }
 

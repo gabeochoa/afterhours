@@ -146,6 +146,7 @@ struct MotionColorTarget {
   ColorType value{};
   std::optional<ColorType> rest;
   std::optional<ColorType> reset_to;
+  bool pulse = false;
   std::optional<ColorType> pulse_rest;
   motion::Mode mode = motion::Spring::smooth();
   float delay = 0.f;
@@ -264,9 +265,10 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
         if (p.set && !p.has_from)
           out[i].pulse_rest = st.rest[i];
       }
-      if (r.props.background.set && !r.props.background.has_from &&
-          st.background_rest.has_value())
+      if (r.props.background.set && !r.props.background.has_from) {
+        out.background.pulse = true;
         out.background.pulse_rest = st.background_rest;
+      }
     }
   }
 
@@ -364,11 +366,12 @@ inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
       tr.from(*t.reset_to);
     else if (!tr.started())
       tr.from(rests.background);
-    if (t.pulse_rest.has_value() && t.set) {
+    if (t.pulse && t.set) {
+      const ColorType rest = t.pulse_rest.value_or(rests.background);
       if (!tr.active() || (!colors_match(tr.target(), goal) &&
-                           !colors_match(tr.target(), *t.pulse_rest))) {
+                           !colors_match(tr.target(), rest))) {
         tr.to(goal, t.mode);
-        tr.then(*t.pulse_rest, t.mode);
+        tr.then(rest, t.mode);
         if (t.delay > 0.f)
           tr.delay(t.delay);
       }
@@ -404,6 +407,8 @@ inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
   }
 
   auto read = [&](MotionProperty p, float &into, bool multiply) {
+    if (!targets[static_cast<size_t>(p)].set)
+      return;
     auto it = tracks.floats.find(static_cast<size_t>(p));
     if (it == tracks.floats.end())
       return;
@@ -417,12 +422,14 @@ inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
   read(MotionProperty::TranslateY, out.translate_y, false);
   read(MotionProperty::Rotation, out.rotation, false);
   read(MotionProperty::Opacity, out.opacity, true);
-  if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::CornerRadius));
-      it != tracks.floats.end())
-    out.corner_radius = it->second.value();
-  if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::Blur));
-      it != tracks.floats.end())
-    out.blur = it->second.value();
+  if (targets[static_cast<size_t>(MotionProperty::CornerRadius)].set)
+    if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::CornerRadius));
+        it != tracks.floats.end())
+      out.corner_radius = it->second.value();
+  if (targets[static_cast<size_t>(MotionProperty::Blur)].set)
+    if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::Blur));
+        it != tracks.floats.end())
+      out.blur = it->second.value();
   return out;
 }
 
@@ -447,16 +454,26 @@ inline bool exit_retention(Entity &entity) {
       if (!prop.set)
         continue;
       auto &tr = tracks.track<float>(i);
-      if (!tr.started())
-        tr.from(st.rest[i]);
+      if (!tr.started()) {
+        // Config blur outranks motion while built, so it is the real start.
+        if (i == static_cast<size_t>(MotionProperty::Blur) &&
+            entity.has<ui::HasBlur>())
+          tr.from(entity.get<ui::HasBlur>().radius);
+        else
+          tr.from(st.rest[i]);
+      }
       tr.to(prop.to, exit_mode);
       if (st.exit_delay > 0.f)
         tr.delay(st.exit_delay);
     }
     if (st.exit_props.background.set) {
       auto &tr = tracks.track<ColorType>(0);
-      if (!tr.started() && st.background_rest.has_value())
-        tr.from(*st.background_rest);
+      if (!tr.started()) {
+        if (st.background_rest.has_value())
+          tr.from(*st.background_rest);
+        else if (entity.has<HasColor>())
+          tr.from(entity.get<HasColor>().color());
+      }
       tr.to(st.exit_props.background.to, exit_mode);
       if (st.exit_delay > 0.f)
         tr.delay(st.exit_delay);
@@ -510,6 +527,15 @@ inline void apply_exit_frame(Entity &entity) {
     if (it != tracks.colors.end() && entity.has<HasColor>())
       entity.get<HasColor>().set(it->second.value());
   }
+  if (st.exit_props.corner_radius.set) {
+    auto &rc = entity.template addComponentIfMissing<ui::HasRoundedCorners>();
+    if (!rc.rounded_corners.any())
+      rc.set(std::bitset<4>().set());
+    rc.set_radius_px(read(MotionProperty::CornerRadius, 0.f));
+  }
+  if (st.exit_props.blur.set)
+    entity.template toggleComponent<ui::HasBlur>(true)->radius =
+        read(MotionProperty::Blur, 0.f);
 }
 
 template <typename Ctx>

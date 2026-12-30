@@ -137,8 +137,8 @@ template <typename T> struct Track {
     chain.push_back(s);
     begin(s);
     if (instant_flag() && !is_essential) {
-      pos = step.target;
-      vel.fill(0.f);
+      land();
+      time = 0.f;
     }
     return *this;
   }
@@ -219,6 +219,10 @@ template <typename T> struct Track {
   Track &on_step(float step, std::function<void(int)> cb)
     requires(N == 1)
   {
+    if (step == 0.f || std::isnan(step)) {
+      log_error("motion::Track::on_step() needs a nonzero step, got {}", step);
+      return *this;
+    }
     return on_change(
         [step](float v) { return static_cast<int>(std::floor(v / step)); },
         std::move(cb));
@@ -229,7 +233,8 @@ template <typename T> struct Track {
       return;
     if (instant_flag() && !is_essential) {
       while (!queue.empty()) {
-        start_pos = step.target;
+        land();
+        start_pos = pos;
         step = queue.front();
         queue.pop_front();
       }
