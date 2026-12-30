@@ -329,11 +329,6 @@ struct window_manager : developer::Plugin {
                           content_viewport(window_w, window_h)};
   }
 
-  static Vector2Type present_logical(Vector2Type p, int window_w,
-                                     int window_h) {
-    return content_to_window(p, window_w, window_h);
-  }
-
   static Vector2Type layout_to_window(Vector2Type p, int window_w,
                                       int window_h, float ui_scale = 1.f,
                                       Vector2Type scroll_offset = {0.f, 0.f}) {

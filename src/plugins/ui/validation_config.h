@@ -134,21 +134,6 @@ struct ValidationConfig {
     return *this;
   }
 
-  // Check if any validation is enabled
-  [[nodiscard]] bool any_enabled() const {
-    return enforce_spacing_rhythm || enforce_pixel_alignment ||
-           enforce_screen_bounds || enforce_child_containment ||
-           enforce_overflow_detection || enforce_contrast_ratio ||
-           enforce_min_font_size || enforce_resolution_independence ||
-           enforce_zero_size_detection || enforce_absolute_margin_conflict ||
-           enforce_label_has_font || enforce_min_touch_target;
-  }
-
-  // Check if mode allows logging
-  [[nodiscard]] bool should_log() const {
-    return mode == ValidationMode::Warn || mode == ValidationMode::Strict;
-  }
-
   // Check if mode requires assertion/failure
   [[nodiscard]] bool should_assert() const {
     return mode == ValidationMode::Strict;

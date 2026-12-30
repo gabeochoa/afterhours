@@ -1,5 +1,3 @@
-#define AFTERHOURS_FILES_CPP_COMPILED
-
 // No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
 #if defined(_WIN32)
 #undef AFTER_HOURS_USE_RAYLIB
@@ -500,10 +498,5 @@ bool files::ensure_directory_exists(const fs::path &path) {
   }
   return provider->ensure_directory_exists(path);
 }
-
-// Provide the symbol that the header checks for
-namespace files_plugin_internal {
-void _require_files_cpp_compiled() {}
-} // namespace files_plugin_internal
 
 } // namespace afterhours

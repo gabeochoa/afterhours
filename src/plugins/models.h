@@ -812,32 +812,6 @@ private:
     }
   }
 
-  static void draw_group_persistent(Group &g, ShaderType shader) {
-    int loc = shader.locs[raylib::SHADER_LOC_MATRIX_MODEL];
-    int count = static_cast<int>(g.transforms.size());
-    for (int i = 0; i < g.model->meshCount; i++) {
-      raylib::Material material = g.model->materials[g.model->meshMaterial[i]];
-      material.shader = shader;
-      draw_mesh_instanced_persistent(g.model->meshes[i], material, shader,
-                                     g.instance_vbo, count,
-                                     g.tinted ? g.tint_vbo : 0);
-      if (!raylib::rlEnableVertexArray(g.model->meshes[i].vaoId))
-        continue;
-      if (loc >= 0) {
-        for (int c = 0; c < 4; c++) {
-          raylib::rlDisableVertexAttribute(static_cast<unsigned int>(loc + c));
-          raylib::rlSetVertexAttributeDivisor(static_cast<unsigned int>(loc + c), 0);
-        }
-      }
-      int tint_loc = raylib::GetShaderLocationAttrib(shader, "instanceTint");
-      if (tint_loc >= 0) {
-        raylib::rlDisableVertexAttribute(static_cast<unsigned int>(tint_loc));
-        raylib::rlSetVertexAttributeDivisor(static_cast<unsigned int>(tint_loc), 0);
-      }
-      raylib::rlDisableVertexArray();
-    }
-  }
-
   Group &group_for(const ModelType &model, uint32_t key) {
     auto [it, inserted] = index.try_emplace(GroupId{&model, key}, groups.size());
     if (inserted) groups.push_back({&model, key});

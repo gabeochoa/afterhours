@@ -282,24 +282,6 @@ static inline OptEntity find_scroll_view_ancestor(const Entity &entity) {
 // compute_intersected_clip_rect moved to systems.h (detail namespace) so both
 // the render scissor here and hit-testing in HandleClicks share one definition.
 
-// Get scroll offset from ancestor scroll view, returns {0,0} if none
-static inline Vector2Type get_scroll_offset(const Entity &entity) {
-  OptEntity scroll_ancestor = find_scroll_view_ancestor(entity);
-  if (scroll_ancestor.valid() && scroll_ancestor->has<HasScrollView>()) {
-    return scroll_ancestor->get<HasScrollView>().scroll_offset;
-  }
-  return {0.0f, 0.0f};
-}
-
-// Get the scissor rect from a scroll view ancestor (viewport bounds)
-static inline RectangleType get_scroll_scissor_rect(const Entity &entity) {
-  OptEntity scroll_ancestor = find_scroll_view_ancestor(entity);
-  if (scroll_ancestor.valid() && scroll_ancestor->has<UIComponent>()) {
-    return scroll_ancestor->get<UIComponent>().rect();
-  }
-  return {0, 0, 0, 0};
-}
-
 // Content size for a scroll view: sum of its children, not their screen span.
 static inline void update_scroll_view_content_size(Entity &entity) {
   if (!entity.has<HasScrollView>() || !entity.has<UIComponent>()) return;
