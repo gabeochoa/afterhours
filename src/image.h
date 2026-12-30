@@ -878,10 +878,11 @@ inline std::optional<Image> gen_image_perlin_noise(int width, int height,
     const int yi = static_cast<int>(std::floor(y)) & 255;
     const float xf = x - std::floor(x), yf = y - std::floor(y);
     const float u = fade(xf), v = fade(yf);
+    const int xj = (xi + 1) & 255;
     const int aa = perm_base[(perm_base[xi] + yi) & 255];
     const int ab = perm_base[(perm_base[xi] + yi + 1) & 255];
-    const int ba = perm_base[(perm_base[xi + 1] + yi) & 255];
-    const int bb = perm_base[(perm_base[xi + 1] + yi + 1) & 255];
+    const int ba = perm_base[(perm_base[xj] + yi) & 255];
+    const int bb = perm_base[(perm_base[xj] + yi + 1) & 255];
     const float x1 = grad(aa, xf, yf) + (grad(ba, xf - 1, yf) - grad(aa, xf, yf)) * u;
     const float x2 = grad(ab, xf, yf - 1) + (grad(bb, xf - 1, yf - 1) - grad(ab, xf, yf - 1)) * u;
     return x1 + (x2 - x1) * v;

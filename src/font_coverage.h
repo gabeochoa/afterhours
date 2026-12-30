@@ -41,8 +41,16 @@ inline bool parse_subtable(const unsigned char *d, size_t n, size_t off,
       return false;
     for (uint32_t g = 0; g < groups; g++) {
       const unsigned char *p = d + off + 16 + static_cast<size_t>(g) * 12;
-      if (u32(p + 8) != 0)
-        out.emplace_back(u32(p), u32(p + 4));
+      const uint32_t first = u32(p), last = u32(p + 4);
+      if (first > last)
+        continue;
+      // A group starting at glyph 0 misses only its first codepoint.
+      if (u32(p + 8) == 0) {
+        if (first < last)
+          out.emplace_back(first + 1, last);
+      } else {
+        out.emplace_back(first, last);
+      }
     }
     return true;
   }

@@ -68,6 +68,10 @@ struct HasTextInputStateT : BaseComponent {
   bool undo() {
     if (undo_index == 0) return false;
     if (undo_index == undo_stack.size()) {
+      // A lone snapshot of the current text came from a delete that did
+      // nothing; push deduplicates it, so stepping back twice underflows.
+      if (undo_stack.size() == 1 && undo_stack.back().text == text())
+        return false;
       push_undo_snapshot();
       undo_index--;
     }

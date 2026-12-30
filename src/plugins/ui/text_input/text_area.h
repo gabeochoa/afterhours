@@ -658,27 +658,20 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         reset_blink(state);
         text_changed = true;
       };
-      // Word-level delete (Alt/Ctrl+Backspace, Alt/Ctrl+Delete). Guarded on the
-      // action existing so an app with a smaller enum still compiles, the same
-      // way text_input does it.
-      {
-        if (text_action_pressed<InputAction>(ctx, "TextDeleteWordBack", true))
-          after_delete(delete_word_before_cursor(state));
-      }
-      {
-        if (text_action_pressed<InputAction>(ctx, "TextDeleteWordForward",
-                                            true))
-          after_delete(delete_word_after_cursor(state));
-      }
-      {
-        if (text_action_pressed<InputAction>(ctx, "TextDeleteLineBack", true))
-          after_delete(delete_to_line_start(state));
-      }
-      {
-        if (text_action_pressed<InputAction>(ctx, "TextDeleteLineForward",
-                                            true))
-          after_delete(delete_to_line_end(state));
-      }
+      // Word and line deletes, with Backspace's contract: a snapshot
+      // first, and the selection goes when there is one.
+      auto run_delete = [&](auto op) {
+        state.push_undo_snapshot();
+        after_delete(state.has_selection() ? delete_selection(state) : op());
+      };
+      if (text_action_pressed<InputAction>(ctx, "TextDeleteWordBack", true))
+        run_delete([&] { return delete_word_before_cursor(state); });
+      if (text_action_pressed<InputAction>(ctx, "TextDeleteWordForward", true))
+        run_delete([&] { return delete_word_after_cursor(state); });
+      if (text_action_pressed<InputAction>(ctx, "TextDeleteLineBack", true))
+        run_delete([&] { return delete_to_line_start(state); });
+      if (text_action_pressed<InputAction>(ctx, "TextDeleteLineForward", true))
+        run_delete([&] { return delete_to_line_end(state); });
 
       // Backspace and Delete take the selection when there is one, rather than
       // one character next to the caret.

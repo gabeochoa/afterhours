@@ -134,7 +134,8 @@ faces_in_bytes(const unsigned char *d, size_t n, const std::string &path = {}) {
   if (!collection && !sfnt)
     return out;
   const uint32_t count = collection ? detail::u32(d + 8) : 1;
-  if (count == 0 || count > 1024)
+  if (count == 0 || count > 1024 ||
+      (collection && 12 + static_cast<size_t>(count) * 4 > n))
     return out;
   for (uint32_t i = 0; i < count; i++) {
     const size_t face =
